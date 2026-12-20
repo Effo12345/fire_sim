@@ -85,6 +85,20 @@ int main(int argc, char **argv) {
     io.AddKeyEvent(ImGuiMod_Shift, false);
     io.AddKeyEvent(ImGuiKey_LeftShift, false);
     check(!frame(*scene, input, driver), "letting go puts it down");
+    const int shown = ImGui::GetDrawData()->TotalVtxCount;
+
+    // The checkbox in the corner hides the true robot
+    io.AddMousePosEvent(ImGui::GetStyle().WindowPadding.x + 5, ImGui::GetStyle().WindowPadding.y + 5);
+    io.AddMouseButtonEvent(0, true);
+    frame(*scene, input, driver);
+    io.AddMouseButtonEvent(0, false);
+    frame(*scene, input, driver);
+    check(ImGui::GetDrawData()->TotalVtxCount < shown, "hiding the true pose draws less");
+    io.AddMouseButtonEvent(0, true);
+    frame(*scene, input, driver);
+    io.AddMouseButtonEvent(0, false);
+    frame(*scene, input, driver);
+    check(ImGui::GetDrawData()->TotalVtxCount == shown, "and showing it again draws the same");
 
     io.AddMousePosEvent(100, 100);
     io.AddMouseButtonEvent(0, true);
