@@ -1,9 +1,9 @@
 #pragma once
 // The robot and the match, advanced one tick at a time by the scheduler.
+#include "fire/config.hpp"
 #include "fire/plant.hpp"
 #include "sim/motor.hpp"
 #include "sim/script.hpp"
-#include "sim/setup.hpp"
 
 #include <array>
 #include <cstdint>
@@ -26,7 +26,7 @@ inline constexpr std::uint8_t kConnected = 1 << 2;
 enum class Exit : int { Success = 0, BadArguments = 2, Stuck = 3, InitializeTimeout = 4 };
 
 struct Options {
-    std::string robot = "fire_docs";
+    std::string robot;            // Path of robot.toml
     std::string mode = "driver";  // driver, auton, match
     double time = 0;              // s of driver control or autonomous. 0 for the mode's own length
     std::string input;            // Controller script
@@ -86,14 +86,14 @@ class Simulation {
         bool checked = false;
     };
 
-    explicit Simulation(const Options &options, const Setup &setup);
+    explicit Simulation(const Options &options, const fire::config::Robot &setup);
 
     void stepMotors(double dt);
     void checkFighting(const std::array<fire::MotorInput, fire::kMaxDriveMotors> &inputs);
     void sample(std::uint64_t ms);
 
     Options options_;
-    Setup setup_;
+    fire::config::Robot setup_;
     MotorTuning tuning_;
     fire::Plant plant_;
     std::array<Slot, kPortCount + 1> motors_; // By port

@@ -27,7 +27,10 @@ constexpr int kTracePeriod = 10;     // ms
 constexpr double kFightingVoltage = 1.0; // V
 constexpr int kFightingTime = 50;        // ms
 
-constexpr std::uint8_t kMotorType = 2; // E_DEVICE_MOTOR
+// v5_device_e_t
+constexpr std::uint8_t kMotorType = 2;
+constexpr std::uint8_t kImuType = 6;
+constexpr std::uint8_t kDistanceType = 7;
 
 // argv, without waiting for main
 std::vector<std::string> programArguments() {
@@ -158,29 +161,37 @@ std::string jsonText(const std::string &text) {
 Simulation &Simulation::get() {
     static Simulation *simulation = [] {
         const Options options = parseOptions();
-        Setup setup;
-        if (!builtInSetup(options.robot, setup)) {
-            reject("there is no built-in robot named \"" + options.robot + "\". Use fire_docs or pros_template");
+        if (options.robot.empty()) {
+            reject("--robot needs a robot.toml");
         }
 
-        return new Simulation(options, setup);
+        std::string text;
+        if (!readHostFile(options.robot, text)) {
+            reject("can't read " + options.robot);
+        }
+
+        try {
+            return new Simulation(options, fire::config::parseRobot(text, options.robot));
+        } catch (const fire::config::Error &error) {
+            reject(error.what());
+        }
     }();
 
     return *simulation;
 }
 
-Simulation::Simulation(const Options &options, const Setup &setup)
-    : options_(options), setup_(setup), plant_(setup.robot), phases_(phasesFor(options)) {
-    for (std::size_t i = 0; i < setup_.robot.motor_count; ++i) {
-        const fire::DriveMotor &drive = setup_.robot.motors[i];
+Simulation::Simulation(const Options &options, const fire::config::Robot &setup)
+    : options_(options), setup_(setup), plant_(setup.config), phases_(phasesFor(options)) {
+    for (std::size_t i = 0; i < setup_.config.motor_count; ++i) {
+        const fire::DriveMotor &drive = setup_.config.motors[i];
         Slot &slot = motors_[static_cast<std::size_t>(std::abs(drive.port))];
-        slot.motor = std::make_unique<Motor>(drive.cartridge, true, tuning_, setup_.robot);
+        slot.motor = std::make_unique<Motor>(drive.cartridge, true, tuning_, setup_.config);
         slot.drive_index = static_cast<int>(i);
     }
 
-    for (const FreeMotor &free : setup_.free_motors) {
+    for (const fire::config::FreeMotor &free : setup_.free_motors) {
         motors_[static_cast<std::size_t>(std::abs(free.port))].motor =
-            std::make_unique<Motor>(free.cartridge, true, tuning_, setup_.robot);
+            std::make_unique<Motor>(free.cartridge, true, tuning_, setup_.config);
     }
 
     if (!options_.input.empty()) {
@@ -209,7 +220,11 @@ Simulation::Simulation(const Options &options, const Setup &setup)
                      "# state,ms,x,y,yaw,v,yaw_rate,left_speed,right_speed,battery\n"
                      "# motor,ms,port,commanded_mV,position,rpm,mA\n"
                      "# pose,ms,x,y,yaw\n# plot,ms,name,value\n# event,ms,text\n",
-                     options_.robot.c_str(), options_.mode.c_str());
+                     setup_.name.c_str(), options_.mode.c_str());
+    }
+
+    for (const std::string &warning : setup_.warnings) {
+        warnOnce(warning);
     }
 }
 
@@ -220,17 +235,33 @@ std::uint8_t Simulation::pluggedType(int port) const {
         return kMotorType;
     }
 
-    const auto it = std::find_if(setup_.devices.begin(), setup_.devices.end(),
-                                 [&](const OtherDevice &d) { return d.port == port; });
+    const fire::RobotConfig &c = setup_.config;
+    const auto here = [&](const auto &device) { return std::abs(device.port) == port; };
 
-    return it == setup_.devices.end() ? 0 : it->type;
+    if (std::any_of(c.imus.begin(), c.imus.begin() + c.imu_count, here)) {
+        return kImuType;
+    }
+
+    if (std::any_of(c.distances.begin(), c.distances.begin() + c.distance_count, here)) {
+        return kDistanceType;
+    }
+
+    if (std::any_of(c.tracking.begin(), c.tracking.begin() + c.tracking_count, [&](const fire::TrackingWheel &wheel) {
+            return wheel.sensor == fire::TrackingSensor::Rotation && here(wheel);
+        })) {
+        return static_cast<std::uint8_t>(fire::config::DeviceType::Rotation);
+    }
+
+    const auto it = std::find_if(setup_.devices.begin(), setup_.devices.end(), here);
+
+    return it == setup_.devices.end() ? 0 : static_cast<std::uint8_t>(it->type);
 }
 
 Motor *Simulation::motor(int port) {
     Slot &slot = motors_[static_cast<std::size_t>(port)];
 
     if (!slot.motor && pluggedType(port) == 0) {
-        slot.motor = std::make_unique<Motor>(18.0f, false, tuning_, setup_.robot);
+        slot.motor = std::make_unique<Motor>(18.0f, false, tuning_, setup_.config);
         warnOnce("the code uses a motor on port " + std::to_string(port) +
                  ", which isn't in the robot description. It spins freely");
     }
@@ -330,12 +361,12 @@ void Simulation::stepMotors(double dt) {
         }
 
         const auto i = static_cast<std::size_t>(slot.drive_index);
-        input.voltage *= setup_.robot.motors[i].port < 0 ? -1 : 1;
+        input.voltage *= setup_.config.motors[i].port < 0 ? -1 : 1;
         inputs[i] = input;
     }
 
     checkFighting(inputs);
-    plant_.step({inputs.data(), setup_.robot.motor_count}, {}, dt);
+    plant_.step({inputs.data(), setup_.config.motor_count}, {}, dt);
     distance_ += std::abs(plant_.state().vx) * dt;
 
     for (Slot &slot : motors_) {
@@ -344,13 +375,13 @@ void Simulation::stepMotors(double dt) {
         }
 
         const auto i = static_cast<std::size_t>(slot.drive_index);
-        const fire::DriveMotor &drive = setup_.robot.motors[i];
+        const fire::DriveMotor &drive = setup_.config.motors[i];
         const double sign = drive.port < 0 ? -1 : 1;
         const auto &state = plant_.state();
         const auto &output = plant_.output();
 
-        slot.motor->sense(sign * state.group_angle[drive.group] * drive.ratio,
-                          sign * state.group_speed[drive.group] * drive.ratio, sign * output.motor_current[i],
+        slot.motor->sense(sign * state.angle[drive.group] * drive.ratio,
+                          sign * state.speed[drive.group] * drive.ratio, sign * output.motor_current[i],
                           sign * output.motor_torque[i], dt);
     }
 }
@@ -359,8 +390,8 @@ void Simulation::checkFighting(const std::array<fire::MotorInput, fire::kMaxDriv
     for (std::size_t g = 0; g < fire::kGroups; ++g) {
         std::string forward, backward;
 
-        for (std::size_t i = 0; i < setup_.robot.motor_count; ++i) {
-            const fire::DriveMotor &motor = setup_.robot.motors[i];
+        for (std::size_t i = 0; i < setup_.config.motor_count; ++i) {
+            const fire::DriveMotor &motor = setup_.config.motors[i];
             if (motor.group != g || inputs[i].mode != fire::MotorInput::Mode::Voltage ||
                 std::abs(inputs[i].voltage) < kFightingVoltage) {
                 continue;
@@ -388,7 +419,7 @@ void Simulation::sample(std::uint64_t ms) {
     const auto time = static_cast<unsigned long long>(ms);
     const fire::PlantState &s = plant_.state();
     std::fprintf(trace_, "state,%llu,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.6g\n", time, s.pose.x, s.pose.y, s.pose.yaw,
-                 s.vx, s.yaw_rate, s.group_speed[fire::kLeftGroup], s.group_speed[fire::kRightGroup],
+                 s.vx, s.w, s.speed[fire::kLeftGroup], s.speed[fire::kRightGroup],
                  plant_.output().battery_voltage);
 
     for (int port = 1; port <= kPortCount; ++port) {
@@ -437,7 +468,7 @@ void Simulation::finish(Exit code, const std::string &reason) {
                          "{\n  \"exit_code\": %d,\n  \"reason\": %s,\n  \"robot\": %s,\n  \"mode\": %s,\n"
                          "  \"time\": %.3f,\n  \"pose\": { \"x\": %.6f, \"y\": %.6f, \"yaw\": %.6f },\n"
                          "  \"distance_driven\": %.6f,\n  \"warnings\": [",
-                         static_cast<int>(code), jsonText(reason).c_str(), jsonText(options_.robot).c_str(),
+                         static_cast<int>(code), jsonText(reason).c_str(), jsonText(setup_.name).c_str(),
                          jsonText(options_.mode).c_str(), static_cast<double>(ms_) / 1000, pose.x, pose.y, pose.yaw,
                          distance_);
 

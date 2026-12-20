@@ -90,10 +90,16 @@ void testMixedGroups() {
     mixed.move_voltage(6000);
     pros::delay(1000);
 
-    // Half voltage, so half of 600 and of 200 rpm
     const std::vector<double> speeds = mixed.get_actual_velocity_all();
-    CHECK_NEAR(speeds[0], 300, 5);
-    CHECK_NEAR(speeds[1], 300, 5);
+    const std::vector<std::int32_t> currents = mixed.get_current_draw_all();
+
+    // The winding takes its share of the 6 V and back-EMF balances the rest, with the priors from robot_config.hpp
+    for (int i = 0; i < 2; ++i) {
+        const double rotor = (6 - currents[i] / 1000.0 * 2.54) / 0.0259;
+        CHECK_NEAR(speeds[i], rotor / 6 * 60 / (2 * 3.14159265), 5);
+    }
+
+    // Nothing loads the free motor, so half voltage is half of 200 rpm
     CHECK_NEAR(speeds[2], 100, 3);
 
     pros::MotorGroup overlap({4, 5});

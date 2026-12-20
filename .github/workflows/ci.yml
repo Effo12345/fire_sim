@@ -18,12 +18,14 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Fetch Zig, the PROS template and doctest
+      - name: Fetch Zig, the PROS template and the test libraries
         run: |
           PYTHON=$(command -v python3 || command -v python)
           "$PYTHON" tools/fetch.py zig .cache/zig | tr -d '\r' >> "$GITHUB_PATH"
           "$PYTHON" tools/fetch.py pros .cache/pros
           "$PYTHON" tools/fetch.py doctest .cache/doctest
+          "$PYTHON" tools/fetch.py googletest .cache/googletest
+          "$PYTHON" tools/fetch.py tomlplusplus .cache/tomlplusplus
       - name: Check what fire_sim needs from Zig
         run: |
           PYTHON=$(command -v python3 || command -v python)

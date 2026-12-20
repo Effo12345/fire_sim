@@ -1,0 +1,86 @@
+# Ports, gears and wheel sizes are the fire_docs robot's. Positions, weight and footprint are placeholders
+schema_version = 1
+
+[robot]
+name = "fire_docs robot"
+weight = 15.0              # with battery and everything it drives with
+length = 17.0
+width = 15.0
+center = [0.0, 0.0]        # center of the footprint, from the origin
+# front_weight = 7.2       # optional: scale reading under the front wheels alone
+# com_height = 4.0         # optional: estimated if absent
+
+[units]
+length = "in"              # in, mm, cm, m
+mass = "lb"                # lb, kg
+
+[[shaft]]
+name = "left_wheels"
+
+[[shaft]]
+name = "right_wheels"
+
+# Matches pros::MotorGroup leftDrive({-1, -2, -3}, pros::MotorGearset::blue)
+[[motor_group]]
+name = "left_drive"
+ports = [-1, -2, -3]
+cartridge = "blue"         # red (100 rpm), green (200), blue (600)
+shaft = "left_wheels"
+teeth = [36, 48]           # motor gear, gear on the shaft. Omit for direct drive
+
+[[motor_group]]
+name = "right_drive"
+ports = [4, 5, 6]
+cartridge = "blue"
+shaft = "right_wheels"
+teeth = [36, 48]
+
+# One motor, no shaft: spins freely
+[[motor]]
+name = "intake"
+port = 7
+cartridge = "green"
+
+[[wheel]]
+shaft = "left_wheels"
+type = "omni"              # omni, traction
+diameter = 3.25
+positions = [[6.0, 6.0], [0.0, 6.0], [-6.0, 6.0]]
+
+[[wheel]]
+shaft = "right_wheels"
+type = "omni"
+diameter = 3.25
+positions = [[6.0, -6.0], [0.0, -6.0], [-6.0, -6.0]]
+
+[[tracking_wheel]]
+name = "forward"
+sensor = { rotation = 9 }
+position = [0.0, 0.5]
+direction = 0              # rolls forward when the robot drives along +x
+diameter = 2.75
+
+[[tracking_wheel]]
+name = "sideways"
+sensor = { rotation = 10 }
+position = [-3.0, 0.0]
+direction = 90             # rolls forward when the robot moves along +y
+diameter = 2.75
+
+[[imu]]
+port = 8
+position = [0.0, 0.0]
+
+[[distance]]
+port = 11
+position = [8.5, 0.0]
+heading = 0
+
+# Anything else plugged in. The sim answers with fixed values
+[[device]]
+port = 12
+type = "optical"
+
+[[adi]]
+port = "A"
+type = "digital_in"

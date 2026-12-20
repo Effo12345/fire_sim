@@ -8,7 +8,8 @@ namespace fire_sim::app {
 
 struct BuildSettings {
     std::filesystem::path project;
-    std::filesystem::path home; // Where runtime/ and model/ are
+    std::filesystem::path home; // Where runtime/, model/ and config/ are
+    std::filesystem::path toml; // toml++ source
     std::string zig = "zig";
     std::string target;   // Zig target triple, empty for this computer
     bool checked = false; // Trap undefined behavior in the team's code

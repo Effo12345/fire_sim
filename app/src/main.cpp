@@ -1,9 +1,12 @@
 #include "build.hpp"
+#include "check.hpp"
 #include "process.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -15,6 +18,7 @@ constexpr const char *kUsage =
     "\n"
     "  fire_sim build [options]             Compile the project and print the program's path\n"
     "  fire_sim run --headless [options]    Compile and run as fast as possible\n"
+    "  fire_sim check [options]             Check robot.toml and print what it works out to\n"
     "\n"
     "Options:\n"
     "  --project DIR     The PROS project (default: the current folder)\n"
@@ -24,7 +28,7 @@ constexpr const char *kUsage =
     "  --input FILE      Scripted controller input\n"
     "  --out DIR         Write trace.csv and result.json here\n"
     "  --sd DIR          Folder that stands in for the SD card (default: sdcard in the project)\n"
-    "  --robot NAME      Built-in robot: fire_docs (default) or pros_template\n"
+    "  --robot FILE      Robot description (default: robot.toml in the project)\n"
     "  --watchdog SECONDS  Real time a task may run without calling PROS (default 5)\n"
     "  --checked         Stop on undefined behavior in the team's code\n"
     "  --target TRIPLE   Build for another system, such as x86_64-windows-gnu\n"
@@ -43,7 +47,7 @@ int run(const std::vector<std::string> &arguments) {
     }
 
     const std::string &action = arguments[0];
-    if (action != "build" && action != "run") {
+    if (action != "build" && action != "run" && action != "check") {
         std::fprintf(stderr, "fire_sim: unknown command \"%s\"\n\n%s", action.c_str(), kUsage);
         return 2;
     }
@@ -51,10 +55,11 @@ int run(const std::vector<std::string> &arguments) {
     BuildSettings settings;
     settings.project = ".";
     settings.home = environment("FIRE_SIM_HOME", FIRE_SIM_SOURCE_DIR);
+    settings.toml = environment("FIRE_SIM_TOML", FIRE_SIM_TOML_DIR);
     settings.zig = environment("FIRE_SIM_ZIG", "zig");
 
     std::vector<std::string> passed;
-    std::string sd;
+    std::string sd, robot;
     bool headless = false;
 
     for (std::size_t i = 1; i < arguments.size(); ++i) {
@@ -81,8 +86,9 @@ int run(const std::vector<std::string> &arguments) {
             passed.insert(passed.end(), {"--mode", name.substr(2)});
         } else if (name == "--sd") {
             sd = value();
-        } else if (name == "--time" || name == "--input" || name == "--out" || name == "--robot" ||
-                   name == "--watchdog") {
+        } else if (name == "--robot") {
+            robot = value();
+        } else if (name == "--time" || name == "--input" || name == "--out" || name == "--watchdog") {
             passed.insert(passed.end(), {name, value()});
         } else {
             throw std::runtime_error("unknown option " + name);
@@ -97,13 +103,26 @@ int run(const std::vector<std::string> &arguments) {
         throw std::runtime_error("--target only works with build");
     }
 
+    if (robot.empty()) {
+        robot = (settings.project / "robot.toml").string();
+    }
+
+    if (action != "build" && !std::filesystem::exists(robot)) {
+        throw std::runtime_error("there is no " + robot + ". Describe the robot there, or pass --robot FILE");
+    }
+
+    if (action == "check") {
+        checkRobot(robot);
+        return 0;
+    }
+
     const std::string program = buildProject(settings).string();
     if (action == "build") {
         std::printf("%s\n", program.c_str());
         return 0;
     }
 
-    std::vector<std::string> command{program, "--sd", sd.empty() ? (settings.project / "sdcard").string() : sd};
+    std::vector<std::string> command{program, "--robot", robot, "--sd", sd.empty() ? (settings.project / "sdcard").string() : sd};
     command.insert(command.end(), passed.begin(), passed.end());
 
     return runProcess(command);

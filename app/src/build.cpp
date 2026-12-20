@@ -313,8 +313,8 @@ fs::path buildProject(const BuildSettings &settings) {
     const std::vector<std::string> runtime_flags{project_headers,
                                                  "-I" + text(runtime / "src"),
                                                  "-I" + text(runtime / "shim"),
-                                                 "-I" + text(runtime / "stand_in" / "include"),
                                                  "-I" + text(settings.home / "model" / "include"),
+                                                 "-I" + text(settings.home / "config" / "include"),
                                                  "-fno-sanitize=undefined"};
     std::vector<std::string> own_flags = runtime_flags;
     own_flags.insert(own_flags.end(), {"-Wall", "-Wextra"});
@@ -325,7 +325,14 @@ fs::path buildProject(const BuildSettings &settings) {
         }
     }
 
-    add(runtime_objects, runtime / "stand_in" / "plant.cpp", fs::path("runtime") / "plant.cpp", "gnu++26", own_flags);
+    std::vector<std::string> shared_flags = own_flags;
+    shared_flags.insert(shared_flags.end(), {"-isystem", text(settings.toml / "include")});
+
+    for (const char *folder : {"model", "config"}) {
+        for (const fs::path &source : sourcesIn(settings.home / folder / "src")) {
+            add(runtime_objects, source, fs::path("runtime") / folder / source.filename(), "gnu++26", shared_flags);
+        }
+    }
 
     // The kernel gets these two from headers the shims don't include
     std::vector<std::string> wrapper_flags = runtime_flags;

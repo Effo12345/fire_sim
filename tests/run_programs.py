@@ -16,6 +16,8 @@ import sys
 TESTS = pathlib.Path(__file__).resolve().parent
 PROGRAMS = TESTS / "programs"
 DRIVE = TESTS / "robots" / "drive.txt"
+FIRE_DOCS = TESTS / "robots" / "fire_docs" / "robot.toml"
+TEMPLATE = TESTS / "robots" / "pros_template" / "robot.toml"
 
 
 def events(trace):
@@ -114,7 +116,7 @@ CASES = {
     "fire_docs_auton": (TESTS / "robots" / "fire_docs" / "src", ["--mode", "auton"], 0, check_fire_docs_auton),
     "fire_docs_drive": (TESTS / "robots" / "fire_docs" / "src", ["--input", str(DRIVE), "--time", "5"], 0,
                         check_fire_docs_drive),
-    "template": (None, ["--robot", "pros_template", "--input", str(DRIVE), "--time", "5"], 0, check_template),
+    "template": (None, ["--robot", str(TEMPLATE), "--input", str(DRIVE), "--time", "5"], 0, check_template),
     "template_wiring": (None, ["--input", str(DRIVE), "--time", "5"], 0, check_template_wiring),
 }
 
@@ -157,10 +159,14 @@ def build_in_shared_project(fire_sim, work, sources):
 def run(program, arguments, out):
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
+    if "--robot" not in arguments:
+        arguments = ["--robot", str(FIRE_DOCS), *arguments]
     result = subprocess.run([str(program), "--out", str(out), "--sd", str(out / "sdcard"), *arguments],
                             capture_output=True, text=True, timeout=120)
 
-    return result.returncode, result.stdout + result.stderr, (out / "trace.csv").read_bytes()
+    trace = out / "trace.csv"  # Missing if the program crashed on startup
+
+    return result.returncode, result.stdout + result.stderr, trace.read_bytes() if trace.exists() else b""
 
 
 def main():

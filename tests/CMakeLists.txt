@@ -12,19 +12,16 @@ endif()
 add_executable(unit_tests
   unit/main.cpp
   unit/build_test.cpp
+  unit/motor_test.cpp
+  unit/robot_test.cpp
   unit/script_test.cpp
-  unit/stand_in_test.cpp
   ${PROJECT_SOURCE_DIR}/runtime/src/sim/motor.cpp
   ${PROJECT_SOURCE_DIR}/runtime/src/sim/script.cpp
-  ${PROJECT_SOURCE_DIR}/runtime/src/sim/setup.cpp
-  ${PROJECT_SOURCE_DIR}/runtime/stand_in/plant.cpp
 )
-target_include_directories(unit_tests PRIVATE
-  ${PROJECT_SOURCE_DIR}/runtime/src
-  ${PROJECT_SOURCE_DIR}/runtime/stand_in/include
-  ${PROJECT_SOURCE_DIR}/model/include)
+target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
+target_compile_definitions(unit_tests PRIVATE FIRE_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(unit_tests SYSTEM PRIVATE ${DOCTEST_INCLUDE_DIR})
-target_link_libraries(unit_tests PRIVATE fire_sim_app)
+target_link_libraries(unit_tests PRIVATE fire_sim_app fire_config fire_model)
 
 add_test(NAME unit COMMAND unit_tests)
 add_test(NAME toolchain

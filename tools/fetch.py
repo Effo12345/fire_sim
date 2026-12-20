@@ -1,9 +1,11 @@
-"""Downloads one pinned dependency, checks its SHA-256 and unpacks it. Usage: fetch.py zig|pros|doctest OUT
+"""Downloads one pinned dependency, checks its SHA-256 and unpacks it. Usage: fetch.py zig|pros|doctest|googletest|tomlplusplus OUT
 
-Prints where the result is: the folder of the zig program, the PROS template, or the folder to include doctest from.
+Prints where the result is: the folder of the zig program, the PROS template, the folder to include doctest from, or
+a library's source.
 The PROS template contains VEX's proprietary library, so it is never committed.
 """
 
+import functools
 import hashlib
 import pathlib
 import platform
@@ -24,6 +26,14 @@ PROS_SHA256 = "96e3615674598a2a7de2034b43cc0ecb12c6d0f5a005e2974993c271122470fa"
 
 DOCTEST_URL = "https://raw.githubusercontent.com/doctest/doctest/v2.5.3/doctest/doctest.h"
 DOCTEST_SHA256 = "cfd518a3ef90f67e1f3ba514df23fb3627437de1a2feeba78cf5062a40021421"
+
+# Source archives from GitHub: repository, tag, folder inside, SHA-256
+SOURCES = {
+    "googletest": ("google/googletest", "v1.18.0", "googletest-1.18.0",
+                   "6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5"),
+    "tomlplusplus": ("marzer/tomlplusplus", "v3.4.0", "tomlplusplus-3.4.0",
+                     "8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155"),
+}
 
 
 def download(url, path, expected):
@@ -64,8 +74,18 @@ def fetch_doctest(out):
     return out
 
 
+def fetch_source(name, out):
+    repository, tag, folder, checksum = SOURCES[name]
+    archive = out / f"{folder}.tar.gz"
+    download(f"https://github.com/{repository}/archive/refs/tags/{tag}.tar.gz", archive, checksum)
+    shutil.unpack_archive(archive, out)
+
+    return out / folder
+
+
 if __name__ == "__main__":
     fetchers = {"zig": fetch_zig, "pros": fetch_pros, "doctest": fetch_doctest}
+    fetchers |= {name: functools.partial(fetch_source, name) for name in SOURCES}
     if len(sys.argv) != 3 or sys.argv[1] not in fetchers:
         raise SystemExit(__doc__)
 

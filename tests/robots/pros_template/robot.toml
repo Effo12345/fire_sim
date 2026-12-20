@@ -1,0 +1,40 @@
+# Ports from the kernel template's main.cpp. It specifies nothing else, so the rest is made up
+schema_version = 1
+
+[robot]
+name = "PROS template"
+weight = 15.0
+length = 17.0
+width = 15.0
+
+[units]
+length = "in"
+mass = "lb"
+
+[[shaft]]
+name = "left_wheels"
+
+[[shaft]]
+name = "right_wheels"
+
+[[motor_group]]
+ports = [1, -2, 3]
+cartridge = "green"
+shaft = "left_wheels"
+
+[[motor_group]]
+ports = [-4, 5, -6]
+cartridge = "green"
+shaft = "right_wheels"
+
+[[wheel]]
+shaft = "left_wheels"
+type = "omni"
+diameter = 3.25
+positions = [[6, 6], [0, 6], [-6, 6]]
+
+[[wheel]]
+shaft = "right_wheels"
+type = "omni"
+diameter = 3.25
+positions = [[6, -6], [0, -6], [-6, -6]]
