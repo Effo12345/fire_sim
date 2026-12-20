@@ -1,0 +1,120 @@
+#include "build.hpp"
+#include "process.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <string>
+#include <vector>
+
+using namespace fire_sim::app;
+
+namespace {
+constexpr const char *kUsage =
+    "fire_sim runs a PROS 4 project on a simulated robot.\n"
+    "\n"
+    "  fire_sim build [options]             Compile the project and print the program's path\n"
+    "  fire_sim run --headless [options]    Compile and run as fast as possible\n"
+    "\n"
+    "Options:\n"
+    "  --project DIR     The PROS project (default: the current folder)\n"
+    "  --auton           Run autonomous, as if connected to a competition switch\n"
+    "  --match           Run a full match\n"
+    "  --time SECONDS    Length of driver control, or of autonomous with --auton\n"
+    "  --input FILE      Scripted controller input\n"
+    "  --out DIR         Write trace.csv and result.json here\n"
+    "  --sd DIR          Folder that stands in for the SD card (default: sdcard in the project)\n"
+    "  --robot NAME      Built-in robot: fire_docs (default) or pros_template\n"
+    "  --watchdog SECONDS  Real time a task may run without calling PROS (default 5)\n"
+    "  --checked         Stop on undefined behavior in the team's code\n"
+    "  --target TRIPLE   Build for another system, such as x86_64-windows-gnu\n"
+    "  --verbose         Show every compiled file\n";
+
+std::string environment(const char *name, const char *fallback) {
+    const char *value = std::getenv(name);
+
+    return value ? value : fallback;
+}
+
+int run(const std::vector<std::string> &arguments) {
+    if (arguments.empty() || arguments[0] == "--help" || arguments[0] == "help") {
+        std::fputs(kUsage, stdout);
+        return arguments.empty() ? 2 : 0;
+    }
+
+    const std::string &action = arguments[0];
+    if (action != "build" && action != "run") {
+        std::fprintf(stderr, "fire_sim: unknown command \"%s\"\n\n%s", action.c_str(), kUsage);
+        return 2;
+    }
+
+    BuildSettings settings;
+    settings.project = ".";
+    settings.home = environment("FIRE_SIM_HOME", FIRE_SIM_SOURCE_DIR);
+    settings.zig = environment("FIRE_SIM_ZIG", "zig");
+
+    std::vector<std::string> passed;
+    std::string sd;
+    bool headless = false;
+
+    for (std::size_t i = 1; i < arguments.size(); ++i) {
+        const std::string &name = arguments[i];
+        const auto value = [&] {
+            if (i + 1 >= arguments.size()) {
+                throw std::runtime_error(name + " needs a value");
+            }
+
+            return arguments[++i];
+        };
+
+        if (name == "--project") {
+            settings.project = value();
+        } else if (name == "--target") {
+            settings.target = value();
+        } else if (name == "--checked") {
+            settings.checked = true;
+        } else if (name == "--verbose") {
+            settings.verbose = true;
+        } else if (name == "--headless") {
+            headless = true;
+        } else if (name == "--auton" || name == "--match") {
+            passed.insert(passed.end(), {"--mode", name.substr(2)});
+        } else if (name == "--sd") {
+            sd = value();
+        } else if (name == "--time" || name == "--input" || name == "--out" || name == "--robot" ||
+                   name == "--watchdog") {
+            passed.insert(passed.end(), {name, value()});
+        } else {
+            throw std::runtime_error("unknown option " + name);
+        }
+    }
+
+    if (action == "run" && !headless) {
+        throw std::runtime_error("the viewer doesn't exist yet. Add --headless");
+    }
+
+    if (action == "run" && !settings.target.empty()) {
+        throw std::runtime_error("--target only works with build");
+    }
+
+    const std::string program = buildProject(settings).string();
+    if (action == "build") {
+        std::printf("%s\n", program.c_str());
+        return 0;
+    }
+
+    std::vector<std::string> command{program, "--sd", sd.empty() ? (settings.project / "sdcard").string() : sd};
+    command.insert(command.end(), passed.begin(), passed.end());
+
+    return runProcess(command);
+}
+} // namespace
+
+int main(int argc, char **argv) {
+    try {
+        return run({argv + 1, argv + argc});
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "fire_sim: %s\n", error.what());
+        return 1;
+    }
+}
