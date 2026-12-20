@@ -1,5 +1,5 @@
 // Round trips, damage and limits of the .firelog format.
-#include <fire/log.hpp>
+#include "fire/log.hpp"
 
 #include <gtest/gtest.h>
 

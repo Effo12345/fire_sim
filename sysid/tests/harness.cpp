@@ -3,9 +3,9 @@
 
 #include "../src/simulate.hpp"
 
-#include <fire/log.hpp>
-#include <fire/plant.hpp>
-#include <fire/prediction.hpp>
+#include "fire/log.hpp"
+#include "fire/plant.hpp"
+#include "fire/prediction.hpp"
 
 #include <algorithm>
 #include <array>

@@ -624,9 +624,9 @@ class Fitter {
                    WindowFit &out) const {
         out = {};
         const std::size_t n = active.size();
-        static thread_local std::vector<Row> base;
-        static thread_local std::array<std::vector<Row>, kMost + kStarts> moved_rows;
-        static thread_local std::array<std::vector<Row>, kMost> lowered_rows;
+        std::vector<Row> base;
+        std::array<std::vector<Row>, kMost + kStarts> moved_rows;
+        std::array<std::vector<Row>, kMost> lowered_rows;
 
         const Motion &start = starts_[w];
         residuals(config_, w, start, base);
@@ -857,7 +857,7 @@ class Fitter {
     // here looks like a bad parameter step and stalls the fit
     double follow(const RobotConfig &trial, std::size_t w, const Motion &guess, Motion &best) const {
         // From the last good start or the linear guess, whichever is better
-        static thread_local std::vector<Row> rows;
+        std::vector<Row> rows;
         best = starts_[w];
         residuals(trial, w, best, rows);
         double cost = settle(rows) + startCost(w, best);
@@ -886,8 +886,8 @@ class Fitter {
 
     // Gauss-Newton on a window's start. Returns its cost there
     double solveStart(const RobotConfig &trial, std::size_t w, Motion &best, double cost) const {
-        static thread_local std::vector<Row> base, next_rows;
-        static thread_local std::array<std::vector<Row>, kStarts> bumped;
+        std::vector<Row> base, next_rows;
+        std::array<std::vector<Row>, kStarts> bumped;
 
         for (int pass = 0; pass < 8; ++pass) {
             residuals(trial, w, best, base);

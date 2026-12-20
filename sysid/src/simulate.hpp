@@ -1,7 +1,7 @@
 #pragma once
 // Replays a window of logged voltage through a model and reads it back through the robot's sensors.
-#include <fire/sysid/dataset.hpp>
-#include <fire/sysid/fit.hpp>
+#include "fire/sysid/dataset.hpp"
+#include "fire/sysid/fit.hpp"
 
 #include <array>
 #include <vector>

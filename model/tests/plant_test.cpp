@@ -1,5 +1,5 @@
 // Plant properties required by docs/contract/model.md, plus the parts of its interface that other code leans on.
-#include <fire/plant.hpp>
+#include "fire/plant.hpp"
 
 #include "robots.hpp"
 

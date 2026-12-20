@@ -3,9 +3,9 @@
 // (docs/contract/model.md). Ported from amr_sim's plant, without its rollers and pitch.
 //
 // Single owner, synchronous, deterministic. Nothing allocates or throws.
-#include <fire/math.hpp>
-#include <fire/motor.hpp>
-#include <fire/robot_config.hpp>
+#include "fire/math.hpp"
+#include "fire/motor.hpp"
+#include "fire/robot_config.hpp"
 
 #include <array>
 #include <cstdint>

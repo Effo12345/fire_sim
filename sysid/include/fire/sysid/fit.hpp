@@ -3,8 +3,8 @@
 // joint fit that simulates short windows and compares them with what was logged (docs/handoff/sysid.md).
 //
 // The same code fits the prediction model (what the brain runs) and the plant (a PC only).
-#include <fire/robot_config.hpp>
-#include <fire/sysid/dataset.hpp>
+#include "fire/robot_config.hpp"
+#include "fire/sysid/dataset.hpp"
 
 #include <functional>
 #include <string>

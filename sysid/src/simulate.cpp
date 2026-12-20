@@ -1,12 +1,13 @@
 // Delays are applied here and not in either model: commands are shifted on the way in, sensors on the way out.
 #include "simulate.hpp"
 
-#include <fire/plant.hpp>
-#include <fire/prediction.hpp>
+#include "fire/plant.hpp"
+#include "fire/prediction.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 
 namespace fire::sysid {
 namespace {
@@ -109,7 +110,7 @@ void simulate(const Dataset &data, const RobotConfig &config, Engine engine, con
 
     const double temperature = data.temperature[window.begin];
 
-    static thread_local std::vector<Sample> path;
+    std::vector<Sample> path;
     path.assign(rows, {});
     if (pose != nullptr) {
         pose->assign(rows, {0, 0, 0});
@@ -149,7 +150,10 @@ void simulate(const Dataset &data, const RobotConfig &config, Engine engine, con
     } else {
         auto undelayed = config;
         undelayed.parameters.motor_delay.value = 0;
-        Plant plant(undelayed);
+
+        // Too big for a task's stack
+        const auto owned = std::make_unique<Plant>(undelayed);
+        Plant &plant = *owned;
         plant.setBatteryVoltage(battery);
         plant.reset({});
 

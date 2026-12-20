@@ -3,8 +3,8 @@
 #include "../../model/tests/robots.hpp"
 #include "harness.hpp"
 
-#include <fire/log.hpp>
-#include <fire/sysid/fit.hpp>
+#include "fire/log.hpp"
+#include "fire/sysid/fit.hpp"
 
 #include <gtest/gtest.h>
 

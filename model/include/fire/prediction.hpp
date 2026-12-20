@@ -8,9 +8,9 @@
 // - Scrub is summed wheel by wheel, with load shifted by the acceleration the motors and the turn ask for.
 //
 // Motor delay is not in here: pass the voltages that act during the step, i.e. the commands from motor_delay ago.
-#include <fire/math.hpp>
-#include <fire/motor.hpp>
-#include <fire/robot_config.hpp>
+#include "fire/math.hpp"
+#include "fire/motor.hpp"
+#include "fire/robot_config.hpp"
 
 #include <algorithm>
 #include <array>

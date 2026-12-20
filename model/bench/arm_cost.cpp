@@ -1,6 +1,6 @@
 // Instructions per prediction step on an ARMv7 build, counted by QEMU (see bench/arm_cost.sh). Instructions, not
 // cycles: QEMU has no pipeline or cache model.
-#include <fire/prediction.hpp>
+#include "fire/prediction.hpp"
 
 #include "../tests/robots.hpp"
 

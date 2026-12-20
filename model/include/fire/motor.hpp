@@ -1,8 +1,8 @@
 #pragma once
 // The V5 motor as the model sees it: voltage in, current out, with the firmware's current and speed limits rounded so
 // they can be differentiated (docs/contract/model.md, "Motor").
-#include <fire/math.hpp>
-#include <fire/robot_config.hpp>
+#include "fire/math.hpp"
+#include "fire/robot_config.hpp"
 
 #include <algorithm>
 

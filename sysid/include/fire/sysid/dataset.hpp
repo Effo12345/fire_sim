@@ -1,8 +1,8 @@
 #pragma once
 // A recording in the units the model uses. This is the only place where PROS units and signs are converted, so a
 // mistake here never ruins a recording (docs/contract/log_format.md).
-#include <fire/log.hpp>
-#include <fire/robot_config.hpp>
+#include "fire/log.hpp"
+#include "fire/robot_config.hpp"
 
 #include <array>
 #include <cstdint>

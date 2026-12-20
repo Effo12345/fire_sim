@@ -1,6 +1,6 @@
 // The fixed-size solver, dual numbers, and the motor's closed-form slope.
-#include <fire/math.hpp>
-#include <fire/motor.hpp>
+#include "fire/math.hpp"
+#include "fire/motor.hpp"
 
 #include "robots.hpp"
 
