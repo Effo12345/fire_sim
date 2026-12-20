@@ -91,18 +91,6 @@ int32_t adi_motor_get(uint8_t) {
 int32_t adi_motor_stop(uint8_t) {
     return fixed<int32_t>("three-wire port", PROS_SUCCESS);
 }
-int32_t adi_encoder_get(adi_encoder_t) {
-    return fixed<int32_t>("three-wire port", 0);
-}
-adi_encoder_t adi_encoder_init(uint8_t port_top, uint8_t, bool) {
-    return fixed<adi_encoder_t>("three-wire port", adiHandle(INTERNAL_ADI_PORT, port_top));
-}
-int32_t adi_encoder_reset(adi_encoder_t) {
-    return fixed<int32_t>("three-wire port", PROS_SUCCESS);
-}
-int32_t adi_encoder_shutdown(adi_encoder_t) {
-    return fixed<int32_t>("three-wire port", PROS_SUCCESS);
-}
 int32_t adi_ultrasonic_get(adi_ultrasonic_t) {
     return fixed<int32_t>("three-wire port", 0);
 }
@@ -268,18 +256,6 @@ int32_t ext_adi_motor_get(uint8_t, uint8_t) {
 int32_t ext_adi_motor_stop(uint8_t, uint8_t) {
     return fixed<int32_t>("three-wire port", PROS_SUCCESS);
 }
-int32_t ext_adi_encoder_get(ext_adi_encoder_t) {
-    return fixed<int32_t>("three-wire port", 0);
-}
-ext_adi_encoder_t ext_adi_encoder_init(uint8_t smart_port, uint8_t adi_port_top, uint8_t, bool) {
-    return fixed<ext_adi_encoder_t>("three-wire port", adiHandle(smart_port, adi_port_top));
-}
-int32_t ext_adi_encoder_reset(ext_adi_encoder_t) {
-    return fixed<int32_t>("three-wire port", PROS_SUCCESS);
-}
-int32_t ext_adi_encoder_shutdown(ext_adi_encoder_t) {
-    return fixed<int32_t>("three-wire port", PROS_SUCCESS);
-}
 int32_t ext_adi_ultrasonic_get(ext_adi_ultrasonic_t) {
     return fixed<int32_t>("three-wire port", 0);
 }
@@ -400,90 +376,6 @@ double gps_get_accel_z(uint8_t port) {
     return onPort<double>(port, E_DEVICE_GPS, "GPS sensor", 0.0, PROS_ERR_F);
 }
 
-//============================= Inertial sensor =============================//
-int32_t imu_reset(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_reset_blocking(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_set_data_rate(uint8_t port, uint32_t) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-double imu_get_rotation(uint8_t port) {
-    return onPort<double>(port, E_DEVICE_IMU, "inertial sensor", 0.0, PROS_ERR_F);
-}
-double imu_get_heading(uint8_t port) {
-    return onPort<double>(port, E_DEVICE_IMU, "inertial sensor", 0.0, PROS_ERR_F);
-}
-quaternion_s_t imu_get_quaternion(uint8_t port) {
-    return onPort<quaternion_s_t>(port, E_DEVICE_IMU, "inertial sensor", quaternion_s_t{}, quaternion_s_t{});
-}
-euler_s_t imu_get_euler(uint8_t port) {
-    return onPort<euler_s_t>(port, E_DEVICE_IMU, "inertial sensor", euler_s_t{}, euler_s_t{});
-}
-imu_gyro_s_t imu_get_gyro_rate(uint8_t port) {
-    return onPort<imu_gyro_s_t>(port, E_DEVICE_IMU, "inertial sensor", imu_gyro_s_t{}, imu_gyro_s_t{});
-}
-imu_accel_s_t imu_get_accel(uint8_t port) {
-    return onPort<imu_accel_s_t>(port, E_DEVICE_IMU, "inertial sensor", imu_accel_s_t{}, imu_accel_s_t{});
-}
-imu_status_e_t imu_get_status(uint8_t port) {
-    return onPort<imu_status_e_t>(port, E_DEVICE_IMU, "inertial sensor", imu_status_e_t{}, imu_status_e_t{});
-}
-int32_t imu_set_euler(uint8_t port, euler_s_t) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-double imu_get_pitch(uint8_t port) {
-    return onPort<double>(port, E_DEVICE_IMU, "inertial sensor", 0.0, PROS_ERR_F);
-}
-double imu_get_roll(uint8_t port) {
-    return onPort<double>(port, E_DEVICE_IMU, "inertial sensor", 0.0, PROS_ERR_F);
-}
-double imu_get_yaw(uint8_t port) {
-    return onPort<double>(port, E_DEVICE_IMU, "inertial sensor", 0.0, PROS_ERR_F);
-}
-int32_t imu_tare_heading(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_tare_rotation(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_tare_pitch(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_tare_roll(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_tare_yaw(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_tare_euler(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_tare(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_set_rotation(uint8_t port, double) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_set_heading(uint8_t port, double) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_set_pitch(uint8_t port, double) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_set_roll(uint8_t port, double) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t imu_set_yaw(uint8_t port, double) {
-    return onPort<int32_t>(port, E_DEVICE_IMU, "inertial sensor", PROS_SUCCESS, PROS_ERR);
-}
-imu_orientation_e_t imu_get_physical_orientation(uint8_t port) {
-    return onPort<imu_orientation_e_t>(port, E_DEVICE_IMU, "inertial sensor", imu_orientation_e_t{},
-                                       imu_orientation_e_t{});
-}
-
 //============================== VEXlink radio ==============================//
 uint32_t link_init(uint8_t port, const char *, link_type_e_t) {
     return onPort<uint32_t>(port, E_DEVICE_RADIO, "VEXlink radio", PROS_SUCCESS, static_cast<uint32_t>(PROS_ERR));
@@ -560,41 +452,6 @@ double optical_get_integration_time(uint8_t port) {
 }
 int32_t optical_set_integration_time(uint8_t port, double) {
     return onPort<int32_t>(port, E_DEVICE_OPTICAL, "optical sensor", PROS_SUCCESS, PROS_ERR);
-}
-
-//============================= Rotation sensor =============================//
-int32_t rotation_reset(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t rotation_set_data_rate(uint8_t port, uint32_t) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t rotation_set_position(uint8_t port, int32_t) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t rotation_reset_position(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t rotation_get_position(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", 0, PROS_ERR);
-}
-int32_t rotation_get_velocity(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", 0, PROS_ERR);
-}
-int32_t rotation_get_angle(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", 0, PROS_ERR);
-}
-int32_t rotation_set_reversed(uint8_t port, bool) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t rotation_reverse(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t rotation_init_reverse(uint8_t port, bool) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", PROS_SUCCESS, PROS_ERR);
-}
-int32_t rotation_get_reversed(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_ROTATION, "rotation sensor", PROS_SUCCESS, PROS_ERR);
 }
 
 //=============================== Brain screen ==============================//

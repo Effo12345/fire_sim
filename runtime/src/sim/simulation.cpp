@@ -194,6 +194,28 @@ Simulation::Simulation(const Options &options, const fire::config::Robot &setup)
             std::make_unique<Motor>(free.cartridge, true, tuning_, setup_.config);
     }
 
+    const fire::RobotConfig &c = setup_.config;
+    for (std::size_t i = 0; i < c.imu_count; ++i) {
+        imus_[c.imus[i].port].emplace(c.imus[i].x, c.imus[i].y, c.parameters.gyro_scale.value);
+    }
+
+    for (std::size_t i = 0; i < c.tracking_count; ++i) {
+        const fire::TrackingWheel &wheel = c.tracking[i];
+        const auto port = static_cast<std::size_t>(std::abs(wheel.port));
+
+        if (wheel.sensor == fire::TrackingSensor::Rotation) {
+            rotations_[port].emplace();
+        } else if (wheel.sensor == fire::TrackingSensor::AdiEncoder) {
+            adi_encoders_[port][static_cast<std::size_t>(wheel.adi_top - 'A')].emplace();
+        }
+    }
+
+    for (const fire::config::Device &device : setup_.devices) {
+        if (device.type == fire::config::DeviceType::Rotation) {
+            rotations_[device.port].emplace();
+        }
+    }
+
     if (!options_.input.empty()) {
         std::string text;
         if (!readHostFile(options_.input, text)) {
@@ -289,6 +311,41 @@ void Simulation::commanded(int port) {
     }
 }
 
+Inertial *Simulation::imu(int port) {
+    auto &slot = imus_[static_cast<std::size_t>(port)];
+
+    return slot ? &*slot : nullptr;
+}
+
+Encoder *Simulation::rotation(int port) {
+    auto &slot = rotations_[static_cast<std::size_t>(port)];
+
+    return slot ? &*slot : nullptr;
+}
+
+Encoder *Simulation::adiEncoder(int expander, int top) {
+    if (expander < 0 || expander > kPortCount || top < 0 || top >= 8) {
+        return nullptr;
+    }
+
+    auto &slot = adi_encoders_[static_cast<std::size_t>(expander)][static_cast<std::size_t>(top)];
+
+    return slot ? &*slot : nullptr;
+}
+
+Encoder *Simulation::trackingEncoder(const fire::TrackingWheel &wheel) {
+    switch (wheel.sensor) {
+    case fire::TrackingSensor::Rotation:
+        return rotation(std::abs(wheel.port));
+    case fire::TrackingSensor::AdiEncoder:
+        return adiEncoder(wheel.port, wheel.adi_top - 'A');
+    case fire::TrackingSensor::Motor:
+        break;
+    }
+
+    return nullptr;
+}
+
 //================================== Match ==================================//
 
 std::uint8_t Simulation::status() const {
@@ -325,12 +382,34 @@ void Simulation::tick(std::uint64_t ms) {
                "initialize() didn't return within " + std::to_string(std::lround(options_.initialize_limit)) + " s");
     }
 
+    const fire::PlantState before = plant_.state();
     stepMotors(kTickSeconds);
+    stepSensors(before, kTickSeconds);
 
     if (ms_ % kTelemetryPeriod == 0) {
         for (Slot &slot : motors_) {
             if (slot.motor) {
                 slot.motor->publish(static_cast<std::uint32_t>(ms_));
+            }
+        }
+
+        for (auto &imu : imus_) {
+            if (imu) {
+                imu->publish(ms_);
+            }
+        }
+
+        for (auto &encoder : rotations_) {
+            if (encoder) {
+                encoder->publish();
+            }
+        }
+
+        for (auto &ports : adi_encoders_) {
+            for (auto &encoder : ports) {
+                if (encoder) {
+                    encoder->publish();
+                }
             }
         }
     }
@@ -383,6 +462,40 @@ void Simulation::stepMotors(double dt) {
         slot.motor->sense(sign * state.angle[drive.group] * drive.ratio,
                           sign * state.speed[drive.group] * drive.ratio, sign * output.motor_current[i],
                           sign * output.motor_torque[i], dt);
+    }
+}
+
+void Simulation::stepSensors(const fire::PlantState &before, double dt) {
+    const fire::PlantState &after = plant_.state();
+    const fire::RobotConfig &c = setup_.config;
+
+    for (auto &imu : imus_) {
+        if (imu) {
+            imu->sense(after, after.pose.yaw - before.pose.yaw);
+        }
+    }
+
+    // A tracking wheel rolls with the floor under it and never slips along its own direction
+    for (std::size_t i = 0; i < c.tracking_count; ++i) {
+        const fire::TrackingWheel &wheel = c.tracking[i];
+        Encoder *encoder = trackingEncoder(wheel);
+        if (!encoder) {
+            continue;
+        }
+
+        const double along = std::cos(wheel.direction), across = std::sin(wheel.direction);
+        const auto speed = [&](const fire::PlantState &s) { return s.vx * along + s.vy * across + s.w * wheel.offset.value; };
+
+        const bool backward = wheel.sensor == fire::TrackingSensor::Rotation ? wheel.port < 0 : wheel.reversed;
+        const double turns = (backward ? -1 : 1) * wheel.ratio * 2 / wheel.diameter.value;
+        encoder->turn(turns * (speed(before) + speed(after)) / 2 * dt, turns * speed(after));
+    }
+
+    for (const fire::config::Device &device : setup_.devices) {
+        if (device.type == fire::config::DeviceType::Rotation) {
+            rotation(device.port)->turn(device.ratio * (after.angle[device.group] - before.angle[device.group]),
+                                        device.ratio * after.speed[device.group]);
+        }
     }
 }
 

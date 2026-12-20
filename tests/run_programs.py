@@ -8,6 +8,7 @@ share one project folder so that the runtime is compiled once. They then run at 
 
 import concurrent.futures
 import json
+import math
 import pathlib
 import shutil
 import subprocess
@@ -91,6 +92,30 @@ def check_fire_docs_drive(trace, result, output):
     expect(result["pose"]["yaw"] < -0.5, "the right stick should turn right")
 
 
+def check_odometry(trace, result, output):
+    rows = [line.split(",") for line in trace.splitlines()]
+    truth = {int(row[1]): [float(v) for v in row[2:5]] for row in rows if row[0] == "state"}
+    reports = [(int(row[1]), [float(v) for v in row[2:5]]) for row in rows if row[0] == "pose"]
+
+    def true_pose(ms):
+        """The trace has true pose every 10 ms, and reports come in between."""
+        before = ms // 10 * 10
+        share = (ms - before) / 10
+
+        return [a + share * (b - a) for a, b in zip(truth[before], truth.get(before + 10, truth[before]))]
+
+    errors = [math.dist(pose[:2], true_pose(ms)[:2]) for ms, pose in reports]
+    turn = math.remainder(reports[-1][1][2] - true_pose(reports[-1][0])[2], 2 * math.pi)
+
+    # The robot has stopped by the end, so the last report isn't late
+    share = errors[-1] / result["distance_driven"]
+    print(f"      odometry: {errors[-1] * 1000:.2f} mm off after {result['distance_driven']:.2f} m ({share:.3%}), "
+          f"{max(errors) * 1000:.1f} mm at worst on the way, heading {math.degrees(turn):.3f} deg")
+    expect(result["distance_driven"] > 5, "the route is too short to judge")
+    expect(share < 0.01, f"odometry is {share:.2%} of the distance off")
+    expect(result["warnings"] == [], f"warnings: {result['warnings']}")
+
+
 def check_template(trace, result, output):
     expect(result["distance_driven"] > 1, "the template did not drive")
     expect(result["warnings"] == [], f"warnings: {result['warnings']}")
@@ -116,6 +141,10 @@ CASES = {
     "fire_docs_auton": (TESTS / "robots" / "fire_docs" / "src", ["--mode", "auton"], 0, check_fire_docs_auton),
     "fire_docs_drive": (TESTS / "robots" / "fire_docs" / "src", ["--input", str(DRIVE), "--time", "5"], 0,
                         check_fire_docs_drive),
+    "sensors": (PROGRAMS / "sensors", ["--robot", str(TESTS / "robots" / "sensors.toml"), "--time", "60"], 0, None),
+    "odometry": (TESTS / "robots" / "fire_docs_odometry" / "src",
+                 ["--robot", str(TESTS / "robots" / "fire_docs_odometry" / "robot.toml"), "--mode", "auton"], 0,
+                 check_odometry),
     "template": (None, ["--robot", str(TEMPLATE), "--input", str(DRIVE), "--time", "5"], 0, check_template),
     "template_wiring": (None, ["--input", str(DRIVE), "--time", "5"], 0, check_template_wiring),
 }

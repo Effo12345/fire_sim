@@ -10,9 +10,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        include:
+          - { os: windows-latest, tests: -E Level1 -j4, minutes: 45 }
+          - { os: macos-latest, tests: -E Level1 -j4, minutes: 45 }
+          - { os: ubuntu-latest, tests: -E Level1 -j4, minutes: 45 }
+          # The estimator's fits take over an hour of processor time and use every core, so they run once, alone
+          - { os: ubuntu-latest, tests: -R Level1 --timeout 5400, minutes: 150 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.minutes }}
     defaults:
       run:
         shell: bash
@@ -35,4 +40,4 @@ jobs:
           cmake -S . -B build/app -G Ninja --toolchain cmake/zig.cmake -DCMAKE_BUILD_TYPE=Release -DDOCTEST_INCLUDE_DIR="$PWD/.cache/doctest"
           cmake --build build/app
       - name: Test
-        run: ctest --test-dir build/app --output-on-failure
+        run: ctest --test-dir build/app ${{ matrix.tests }} --output-on-failure

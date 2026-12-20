@@ -4,11 +4,13 @@
 #include "fire/plant.hpp"
 #include "sim/motor.hpp"
 #include "sim/script.hpp"
+#include "sim/sensors.hpp"
 
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -58,6 +60,11 @@ class Simulation {
 
     void commanded(int port); // Checks a motor's setup once, on its first command
 
+    // Null if the robot description has none there
+    Inertial *imu(int port);
+    Encoder *rotation(int port);
+    Encoder *adiEncoder(int expander, int top); // Smart port, 0 for the brain, and the upper port from 0
+
     ControllerState controller;
     const fire::Plant &plant() const {
         return plant_;
@@ -69,6 +76,9 @@ class Simulation {
 
     //=== Time ===//
     void tick(std::uint64_t ms);
+    std::uint64_t now() const {
+        return ms_;
+    }
 
     //=== Output ===//
     void event(const std::string &text);
@@ -89,6 +99,8 @@ class Simulation {
     explicit Simulation(const Options &options, const fire::config::Robot &setup);
 
     void stepMotors(double dt);
+    void stepSensors(const fire::PlantState &before, double dt);
+    Encoder *trackingEncoder(const fire::TrackingWheel &wheel);
     void checkFighting(const std::array<fire::MotorInput, fire::kMaxDriveMotors> &inputs);
     void sample(std::uint64_t ms);
 
@@ -97,6 +109,9 @@ class Simulation {
     MotorTuning tuning_;
     fire::Plant plant_;
     std::array<Slot, kPortCount + 1> motors_; // By port
+    std::array<std::optional<Inertial>, kPortCount + 1> imus_;     // By port
+    std::array<std::optional<Encoder>, kPortCount + 1> rotations_; // By port
+    std::array<std::array<std::optional<Encoder>, 8>, kPortCount + 1> adi_encoders_; // By expander and upper port
     Script script_;
 
     std::vector<Phase> phases_;
