@@ -1,0 +1,8 @@
+# ms, control, value: forward, then curve right with the intake on, then stop
+500   left_y   127
+2000  left_y   60
+2000  right_x  40
+2200  r1       1
+2300  r1       0
+3500  left_y   0
+3500  right_x  0

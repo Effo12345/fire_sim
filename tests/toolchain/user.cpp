@@ -113,6 +113,7 @@ int runChecks() {
     check(!std::ifstream("/usd/missing.txt"), "a missing file fails to open");
 
     check(lcd::initialize && lcd::initialize(), "weak declarations resolve to the runtime");
+    check(lcd::weakBody(), "the runtime's function replaces a weak body in a header");
 
     autonomous();
     opcontrol();

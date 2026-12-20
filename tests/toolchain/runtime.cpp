@@ -1,4 +1,5 @@
 // Stands in for the PROS layer: maps SD card paths, owns main, and provides what the user code leaves out.
+#define TOOLCHAIN_RUNTIME
 #include "shared.hpp"
 
 #include <cstdio>
@@ -63,6 +64,10 @@ namespace lcd {
 bool initialize() {
     return true;
 }
+}
+
+extern "C" bool weakBody() {
+    return true;
 }
 
 int main() {

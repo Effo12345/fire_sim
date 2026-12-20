@@ -1,0 +1,41 @@
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+set(DOCTEST_INCLUDE_DIR "" CACHE PATH "Folder containing doctest/doctest.h. Found by itself in the dev shell")
+set(PROS_TEMPLATE "${PROJECT_SOURCE_DIR}/.cache/pros" CACHE PATH "Unpacked PROS kernel template, from tools/fetch.py")
+set(ZIG "zig" CACHE STRING "Zig program for the tests that call it directly")
+
+if(NOT DOCTEST_INCLUDE_DIR)
+  find_package(doctest REQUIRED)
+  get_target_property(DOCTEST_INCLUDE_DIR doctest::doctest INTERFACE_INCLUDE_DIRECTORIES)
+endif()
+
+add_executable(unit_tests
+  unit/main.cpp
+  unit/build_test.cpp
+  unit/script_test.cpp
+  unit/stand_in_test.cpp
+  ${PROJECT_SOURCE_DIR}/runtime/src/sim/motor.cpp
+  ${PROJECT_SOURCE_DIR}/runtime/src/sim/script.cpp
+  ${PROJECT_SOURCE_DIR}/runtime/src/sim/setup.cpp
+  ${PROJECT_SOURCE_DIR}/runtime/stand_in/plant.cpp
+)
+target_include_directories(unit_tests PRIVATE
+  ${PROJECT_SOURCE_DIR}/runtime/src
+  ${PROJECT_SOURCE_DIR}/runtime/stand_in/include
+  ${PROJECT_SOURCE_DIR}/model/include)
+target_include_directories(unit_tests SYSTEM PRIVATE ${DOCTEST_INCLUDE_DIR})
+target_link_libraries(unit_tests PRIVATE fire_sim_app)
+
+add_test(NAME unit COMMAND unit_tests)
+add_test(NAME toolchain
+  COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/run.py ${ZIG} ${CMAKE_CURRENT_BINARY_DIR}/toolchain)
+add_test(NAME programs
+  COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/run_programs.py $<TARGET_FILE:fire_sim> ${PROS_TEMPLATE}
+          ${CMAKE_CURRENT_BINARY_DIR}/programs)
+add_test(NAME symbols
+  COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tools/check_symbols.py ${ZIG} ${PROS_TEMPLATE}/include
+          ${CMAKE_CURRENT_BINARY_DIR}/programs/template/.fire_sim/native)
+
+# The symbol check links the objects the template build left behind
+set_tests_properties(programs PROPERTIES FIXTURES_SETUP built_template)
+set_tests_properties(symbols PROPERTIES FIXTURES_REQUIRED built_template)

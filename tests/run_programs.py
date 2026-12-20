@@ -1,0 +1,219 @@
+"""Builds each test program against the real PROS headers and runs it in the simulator, twice.
+
+Usage: run_programs.py FIRE_SIM PROS_TEMPLATE WORK_DIR [NAME...]
+
+Both runs must leave identical traces. Programs build one after another, because each build already uses every core, and
+share one project folder so that the runtime is compiled once. They then run at the same time.
+"""
+
+import concurrent.futures
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+
+TESTS = pathlib.Path(__file__).resolve().parent
+PROGRAMS = TESTS / "programs"
+DRIVE = TESTS / "robots" / "drive.txt"
+
+
+def events(trace):
+    return [line.split(",", 2)[1:] for line in trace.splitlines() if line.startswith("event,")]
+
+
+def positions(trace, ms):
+    """Pose from the state row at one time."""
+    for line in trace.splitlines():
+        fields = line.split(",")
+        if fields[0] == "state" and fields[1] == str(ms):
+            return [float(value) for value in fields[2:5]]
+
+    raise AssertionError(f"no state at {ms} ms")
+
+
+def expect(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def check_startup(trace, result, output):
+    expect("global object waits or delays" in output, "no warning about the delay in a constructor")
+
+
+def check_competition(trace, result, output):
+    callbacks = [text for _, text in events(trace) if text.endswith((" started", " returned"))]
+    expect(callbacks == ["initialize started", "initialize returned", "competition_initialize started",
+                         "competition_initialize returned", "autonomous started", "disabled started",
+                         "opcontrol started"], f"callbacks ran as {callbacks}")
+
+    times = {text: int(ms) for ms, text in events(trace)}
+    expect(times["initialize returned"] >= 300, "the match started before initialize returned")
+    length = times["disabled started"] - times["autonomous started"]
+    expect(abs(length - 15000) <= 4, f"autonomous lasted {length} ms")
+
+
+def check_callbacks(trace, result, output):
+    expect("autonomous ran" in output, "the callback with C++ linkage did not run")
+
+
+def check_macro(trace, result, output):
+    poses = [[float(v) for v in line.split(",")[2:]] for line in trace.splitlines() if line.startswith("pose,")]
+    expect(len(poses) == 2, "expected two reported poses")
+    for got, want in zip(poses, ([0, 0.6096, 0], [1, 2, 0.5])):
+        expect(all(abs(a - b) < 1e-9 for a, b in zip(got, want)), f"reported pose {got}, expected {want}")
+
+    expect(any(line.startswith("plot,") and line.endswith(",error,1.5") for line in trace.splitlines()), "no plot row")
+
+
+def check_stuck(trace, result, output):
+    expect('task "spinner"' in output and "pros::delay()" in output, "the watchdog did not name the task")
+
+
+def check_endless_init(trace, result, output):
+    expect("initialize() didn't return" in output, "no message about initialize()")
+
+
+def check_fire_docs_auton(trace, result, output):
+    # Forward 1 s at half speed, right turn, forward again. The stand-in's numbers, so only the shape is checked
+    start = next(int(ms) for ms, text in events(trace) if text == "autonomous started")
+    x, y, yaw = positions(trace, (start + 1100) // 10 * 10)
+    expect(x > 0.5 and abs(y) < 1e-9 and abs(yaw) < 1e-9, f"first move ended at {x}, {y}, {yaw}")
+    expect(result["pose"]["yaw"] < -0.5, "positive turn voltage should turn right")
+    expect(result["warnings"] == [], f"warnings: {result['warnings']}")
+
+
+def check_fire_docs_drive(trace, result, output):
+    x, y, yaw = positions(trace, 1500)
+    expect(x > 0.5 and abs(yaw) < 1e-9, "the stick should drive straight")
+    expect(result["pose"]["yaw"] < -0.5, "the right stick should turn right")
+
+
+def check_template(trace, result, output):
+    expect(result["distance_driven"] > 1, "the template did not drive")
+    expect(result["warnings"] == [], f"warnings: {result['warnings']}")
+
+
+def check_template_wiring(trace, result, output):
+    # The template's port signs don't match the fire_docs robot, so motors fight
+    expect(any("push against each other" in warning for warning in result["warnings"]), "no warning about the signs")
+    expect(any("cartridge" in warning for warning in result["warnings"]), "no warning about the cartridge")
+
+
+# Name: sources, arguments, expected exit code, extra check
+CASES = {
+    "tasks": (PROGRAMS / "tasks", ["--time", "60"], 0, None),
+    "sync": (PROGRAMS / "sync", ["--time", "60"], 0, None),
+    "startup": (PROGRAMS / "startup", [], 0, check_startup),
+    "competition": (PROGRAMS / "competition", ["--mode", "match"], 0, check_competition),
+    "callbacks": (PROGRAMS / "callbacks", ["--mode", "auton", "--time", "1"], 0, check_callbacks),
+    "motors": (PROGRAMS / "motors", ["--time", "120"], 0, None),
+    "macro": (PROGRAMS / "macro", [], 0, check_macro),
+    "stuck": (PROGRAMS / "stuck", ["--watchdog", "1"], 3, check_stuck),
+    "endless_init": (PROGRAMS / "endless_init", [], 4, check_endless_init),
+    "fire_docs_auton": (TESTS / "robots" / "fire_docs" / "src", ["--mode", "auton"], 0, check_fire_docs_auton),
+    "fire_docs_drive": (TESTS / "robots" / "fire_docs" / "src", ["--input", str(DRIVE), "--time", "5"], 0,
+                        check_fire_docs_drive),
+    "template": (None, ["--robot", "pros_template", "--input", str(DRIVE), "--time", "5"], 0, check_template),
+    "template_wiring": (None, ["--input", str(DRIVE), "--time", "5"], 0, check_template_wiring),
+}
+
+# Stops at a moment of real time, so its trace can't repeat
+NOT_REPEATABLE = {"stuck"}
+
+
+def build(fire_sim, project):
+    """Returns the program's path, or None after printing why it didn't build."""
+    result = subprocess.run([fire_sim, "build", "--project", str(project)], capture_output=True, text=True)
+    if result.returncode != 0:
+        print(result.stdout + result.stderr)
+        return None
+
+    return pathlib.Path(result.stdout.strip().splitlines()[-1])
+
+
+def build_in_shared_project(fire_sim, work, sources):
+    """Builds one program in the shared project and copies it out of the way."""
+    project = work / "project"
+    name = "_".join(sources.relative_to(TESTS).parts)
+    program = work / f"{name}.exe"
+
+    shutil.rmtree(project / "src", ignore_errors=True)
+    shutil.copytree(sources, project / "src")
+    if sources.is_relative_to(PROGRAMS):
+        shutil.copy(PROGRAMS / "check.hpp", project / "src")
+
+    # Fresh times, so a file copied over another of the same name counts as changed
+    for path in (project / "src").rglob("*"):
+        path.touch()
+
+    built = build(fire_sim, project)
+    if built:
+        shutil.copy(built, program)
+
+    return built and program
+
+
+def run(program, arguments, out):
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    result = subprocess.run([str(program), "--out", str(out), "--sd", str(out / "sdcard"), *arguments],
+                            capture_output=True, text=True, timeout=120)
+
+    return result.returncode, result.stdout + result.stderr, (out / "trace.csv").read_bytes()
+
+
+def main():
+    fire_sim, template, work = sys.argv[1], pathlib.Path(sys.argv[2]).resolve(), pathlib.Path(sys.argv[3]).resolve()
+    names = sys.argv[4:] or list(CASES)
+
+    project = work / "project"
+    project.mkdir(parents=True, exist_ok=True)
+    if not (project / "include").exists():
+        shutil.copytree(template / "include", project / "include")
+        shutil.copy(template / "Makefile", project)
+
+    programs = {}
+    for name in names:
+        sources = CASES[name][0]
+        if sources not in programs:
+            if sources is None:
+                # The unmodified template, in a folder of its own
+                untouched = work / "template"
+                if not untouched.exists():
+                    shutil.copytree(template, untouched)
+                programs[sources] = build(fire_sim, untouched)
+            else:
+                programs[sources] = build_in_shared_project(fire_sim, work, sources)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        runs = {name: [pool.submit(run, programs[CASES[name][0]], CASES[name][1], work / "out" / f"{name}_{i}")
+                       for i in (1, 2)] for name in names if programs[CASES[name][0]]}
+
+    failed = 0
+    for name in names:
+        _, _, exit_code, check = CASES[name]
+        if name not in runs:
+            failed += 1
+            print(f"FAIL  {name}: did not build")
+            continue
+
+        (code, output, trace), (_, _, again) = [future.result() for future in runs[name]]
+
+        try:
+            expect(code == exit_code, f"exit code {code}, expected {exit_code}")
+            expect(name in NOT_REPEATABLE or trace == again, "two runs left different traces")
+            if check:
+                result = json.loads((work / "out" / f"{name}_1" / "result.json").read_text())
+                check(trace.decode(), result, output)
+            print(f"pass  {name}")
+        except AssertionError as error:
+            failed += 1
+            print(f"FAIL  {name}: {error}\n{output}")
+
+    print(f"{failed} of {len(names)} failed")
+    raise SystemExit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

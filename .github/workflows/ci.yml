@@ -1,0 +1,36 @@
+name: ci
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Fetch Zig, the PROS template and doctest
+        run: |
+          PYTHON=$(command -v python3 || command -v python)
+          "$PYTHON" tools/fetch.py zig .cache/zig | tr -d '\r' >> "$GITHUB_PATH"
+          "$PYTHON" tools/fetch.py pros .cache/pros
+          "$PYTHON" tools/fetch.py doctest .cache/doctest
+      - name: Check what fire_sim needs from Zig
+        run: |
+          PYTHON=$(command -v python3 || command -v python)
+          "$PYTHON" tests/toolchain/run.py zig build/toolchain
+      - name: Build
+        run: |
+          cmake -S . -B build/app -G Ninja --toolchain cmake/zig.cmake -DCMAKE_BUILD_TYPE=Release -DDOCTEST_INCLUDE_DIR="$PWD/.cache/doctest"
+          cmake --build build/app
+      - name: Test
+        run: ctest --test-dir build/app --output-on-failure
