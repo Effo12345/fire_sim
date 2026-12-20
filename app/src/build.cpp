@@ -289,7 +289,8 @@ fs::path buildProject(const BuildSettings &settings) {
     };
 
     //=== The team's code ===//
-    std::vector<std::string> user_flags{project_headers, "-I" + text(project / "src"),
+    std::vector<std::string> user_flags{project_headers, "-I" + text(project / "src"), "-include",
+                                        text(runtime / "include" / "fire_sim_newlib.h"),
                                         // Locals the code forgot to set read as zero, so that runs repeat
                                         "-ftrivial-auto-var-init=zero", "-Wuninitialized", "-Wsometimes-uninitialized",
                                         // Without LVGL the headers call pros::lcd deprecated, but here it works

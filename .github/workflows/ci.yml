@@ -23,7 +23,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Fetch Zig, the PROS template and the test libraries
+      - name: Fetch Zig, the PROS template, the libraries and the 2022 robot
         run: |
           PYTHON=$(command -v python3 || command -v python)
           "$PYTHON" tools/fetch.py zig .cache/zig | tr -d '\r' >> "$GITHUB_PATH"
@@ -31,6 +31,7 @@ jobs:
           "$PYTHON" tools/fetch.py doctest .cache/doctest
           "$PYTHON" tools/fetch.py googletest .cache/googletest
           "$PYTHON" tools/fetch.py tomlplusplus .cache/tomlplusplus
+          "$PYTHON" tools/fetch.py 7316X_2022 .cache/7316X_2022
       - name: Check what fire_sim needs from Zig
         run: |
           PYTHON=$(command -v python3 || command -v python)

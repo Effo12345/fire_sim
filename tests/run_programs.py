@@ -9,6 +9,7 @@ share one project folder so that the runtime is compiled once. They then run at 
 import concurrent.futures
 import json
 import math
+import os
 import pathlib
 import shutil
 import subprocess
@@ -19,6 +20,8 @@ PROGRAMS = TESTS / "programs"
 DRIVE = TESTS / "robots" / "drive.txt"
 FIRE_DOCS = TESTS / "robots" / "fire_docs" / "robot.toml"
 TEMPLATE = TESTS / "robots" / "pros_template" / "robot.toml"
+ROBOT_2022 = TESTS / "robots" / "7316X_2022"
+SOURCE_2022 = TESTS.parent / ".cache" / "7316X_2022" / "7316X_2022-32d81f147f97ed134b21f50cdabba2f6f3418be3"
 
 
 def events(trace):
@@ -116,6 +119,49 @@ def check_odometry(trace, result, output):
     expect(result["warnings"] == [], f"warnings: {result['warnings']}")
 
 
+def check_7316x_2022(trace, result, output):
+    """Its own odometry only shows on the LCD, in inches.
+
+    The robot has one forward wheel and a gyro, so it can't see the sideways slip of omni wheels in a fast turn. Its
+    code is judged against what a perfect wheel and gyro would make of the same motion.
+    """
+    truth, code, reports = {}, {}, []
+    driving = None
+    for line in trace.splitlines():
+        kind, ms, rest = line.split(",", 2) if line[0] != "#" else ("", "", "")
+        if kind == "state":
+            truth[int(ms)] = [float(value) for value in rest.split(",")[:4]]
+        elif kind == "event":
+            driving = int(ms) if rest == "opcontrol started" else driving
+            for line_number, letter in (1, "X"), (2, "Y"):
+                if rest.startswith(f"lcd line {line_number}: {letter}: "):
+                    code[letter] = float(rest.rsplit(" ", 1)[1]) * 0.0254
+            if len(code) == 2:
+                reports.append((int(ms), code["X"], code["Y"]))
+
+    expect(driving is not None, "driver control never started")
+    times = sorted(truth)
+    seen = {times[0]: truth[times[0]][:2]}  # By the perfect wheel and gyro
+    for before, now in zip(times, times[1:]):
+        (_, _, yaw_0, v_0), (_, _, yaw_1, v_1) = truth[before], truth[now]
+        step, yaw = (v_0 + v_1) / 2 * (now - before) / 1000, (yaw_0 + yaw_1) / 2
+        x, y = seen[before]
+        seen[now] = [x + step * math.cos(yaw), y + step * math.sin(yaw)]
+
+    path = [truth[ms][:2] for ms in times if ms >= driving]
+    length = sum(math.dist(a, b) for a, b in zip(path, path[1:]))
+    ms, x, y = reports[-1]
+    last = ms // 10 * 10
+    error = math.dist((x, y), seen[last])
+    slip = math.dist(seen[last], truth[last][:2])
+    total = math.dist((x, y), truth[last][:2])
+    print(f"      7316X_2022: {total * 1000:.1f} mm from the true position after {length:.2f} m. Unseen sideways slip is "
+          f"{slip * 1000:.1f} mm of it, the code's own error {error * 1000:.1f} mm ({error / length:.2%})")
+    expect(length > 3, f"only drove {length:.2f} m")
+    expect(error / length < 0.02, "its odometry lost the robot")
+    expect("Quit PP" in output, "the path follower never finished")
+
+
 def check_template(trace, result, output):
     expect(result["distance_driven"] > 1, "the template did not drive")
     expect(result["warnings"] == [], f"warnings: {result['warnings']}")
@@ -146,6 +192,8 @@ CASES = {
     "odometry": (TESTS / "robots" / "fire_docs_odometry" / "src",
                  ["--robot", str(TESTS / "robots" / "fire_docs_odometry" / "robot.toml"), "--mode", "auton"], 0,
                  check_odometry),
+    "7316X_2022": (ROBOT_2022, ["--robot", str(ROBOT_2022 / "robot.toml"), "--sim", str(ROBOT_2022 / "sim.toml"),
+                                "--input", str(ROBOT_2022 / "drive.txt"), "--mode", "match"], 0, check_7316x_2022),
     "template": (None, ["--robot", str(TEMPLATE), "--input", str(DRIVE), "--time", "5"], 0, check_template),
     "template_wiring": (None, ["--input", str(DRIVE), "--time", "5"], 0, check_template_wiring),
 }
@@ -162,6 +210,32 @@ def build(fire_sim, project):
         return None
 
     return pathlib.Path(result.stdout.strip().splitlines()[-1])
+
+
+def build_2022(fire_sim, work, template):
+    """Ports the pinned source to PROS 4 in a folder of its own and builds it."""
+    if not SOURCE_2022.exists():
+        print("The 2022 robot is missing. Run: python3 tools/fetch.py 7316X_2022 .cache/7316X_2022")
+        return None
+
+    project = work / "7316X_2022"
+    shutil.rmtree(project, ignore_errors=True)
+    shutil.copytree(template, project)
+    shutil.rmtree(project / "src")
+    shutil.copytree(SOURCE_2022 / "src", project / "src")
+    for header in (SOURCE_2022 / "include").iterdir():
+        if header.is_file() and header.name != "api.h":
+            shutil.copy(header, project / "include")
+
+    # Git looks for a repository around the folder, and would then take the patch's paths from its root
+    environment = os.environ | {"GIT_CEILING_DIRECTORIES": str(work)}
+    patched = subprocess.run(["git", "-c", "core.autocrlf=false", "apply", str(ROBOT_2022 / "pros4.patch")],
+                             cwd=project, env=environment, capture_output=True, text=True)
+    if patched.returncode != 0:
+        print(patched.stdout + patched.stderr)
+        return None
+
+    return build(fire_sim, project)
 
 
 def build_in_shared_project(fire_sim, work, sources):
@@ -221,6 +295,8 @@ def main():
                 if not untouched.exists():
                     shutil.copytree(template, untouched)
                 programs[sources] = build(fire_sim, untouched)
+            elif sources == ROBOT_2022:
+                programs[sources] = build_2022(fire_sim, work, template)
             else:
                 programs[sources] = build_in_shared_project(fire_sim, work, sources)
 

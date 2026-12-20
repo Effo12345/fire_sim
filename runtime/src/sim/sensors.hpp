@@ -10,6 +10,17 @@
 
 namespace fire_sim {
 
+// One sensor's own random numbers, the same on every platform for the same seed and port
+class Noise {
+  public:
+    Noise(std::uint32_t seed, int port) : random_(std::uint64_t(seed) << 8 | std::uint64_t(port)) {}
+
+    double normal(); // About standard normal
+
+  private:
+    std::mt19937_64 random_;
+};
+
 // A rotation sensor or three-wire encoder. Angles are in the sensor's own direction, before the code's reversal
 class Encoder {
   public:
@@ -49,7 +60,7 @@ class Encoder {
 // An inertial sensor mounted flat. Degrees, clockwise-positive, as PROS reports them
 class Inertial {
   public:
-    Inertial(double x, double y, double scale) : x_(x), y_(y), scale_(scale) {}
+    Inertial(const fire::Imu &mount, double scale, const fire::config::Sim &sim);
 
     void calibrate(std::uint64_t now);
     bool calibrating() const {
@@ -87,6 +98,11 @@ class Inertial {
 
   private:
     double x_, y_, scale_;
+    fire::config::InertialModel model_;
+    bool ideal_;
+    Noise noise_;
+    double drift_ = 0; // deg/s, this run's
+
     std::uint64_t now_ = 0, ready_ = 0; // ms
 
     double sensed_turned_ = 0, sensed_rate_ = 0, sensed_forward_ = 0, sensed_left_ = 0;
@@ -120,12 +136,10 @@ class DistanceSensor {
     }
 
   private:
-    double normal(); // About standard normal, the same on every platform
-
     fire::DistanceSensor mount_;
     fire::config::DistanceModel model_;
     bool ideal_, sees_walls_;
-    std::mt19937_64 random_;
+    Noise noise_;
     double fixed_ = 0; // This run's lasting error, in standard deviations
 
     bool ready_ = false;
@@ -133,6 +147,42 @@ class DistanceSensor {
     double last_ = -1; // m, true distance at the last measurement
     std::int32_t distance_ = kNothing, confidence_ = 0, size_ = -1;
     double velocity_ = 0;
+};
+
+// A GPS sensor. Positions are from the middle of the field, headings clockwise from +y. It also reports on an endless
+// floor, where a real one would have no field strip to see
+class GpsSensor {
+  public:
+    GpsSensor(const fire::config::Device &mount, const fire::config::Sim &sim);
+
+    void sense(const fire::PlantState &state, double time);
+
+    // Where the code says the sensor sits: m right and forward of the point it wants to know about
+    double offset_x = 0, offset_y = 0;
+
+    double x() const; // m
+    double y() const;
+    double heading() const { // deg, 0 up to 360
+        return heading_;
+    }
+    double turned() const { // deg, without wrapping
+        return turned_;
+    }
+    double rate() const { // deg/s, clockwise
+        return rate_;
+    }
+    double error() const { // m
+        return ideal_ ? 0 : model_.position_noise;
+    }
+
+  private:
+    fire::config::Device mount_;
+    fire::config::GpsModel model_;
+    bool ideal_;
+    Noise noise_;
+
+    double next_ = 0; // s
+    double x_ = 0, y_ = 0, heading_ = 0, turned_ = 0, rate_ = 0;
 };
 
 } // namespace fire_sim

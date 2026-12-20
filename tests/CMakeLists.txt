@@ -12,6 +12,8 @@ endif()
 add_executable(unit_tests
   unit/main.cpp
   unit/build_test.cpp
+  unit/header_test.cpp
+  unit/init_test.cpp
   unit/motor_test.cpp
   unit/robot_test.cpp
   unit/script_test.cpp
@@ -26,6 +28,15 @@ target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
 target_compile_definitions(unit_tests PRIVATE FIRE_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(unit_tests SYSTEM PRIVATE ${DOCTEST_INCLUDE_DIR})
 target_link_libraries(unit_tests PRIVATE fire_sim_app fire_config fire_world fire_model)
+
+# The header test includes what robot-header writes
+set(HEADER_PROJECT "${CMAKE_CURRENT_BINARY_DIR}/header_project")
+file(MAKE_DIRECTORY "${HEADER_PROJECT}/include")
+add_custom_command(OUTPUT "${HEADER_PROJECT}/include/fire_robot.hpp"
+  COMMAND fire_sim robot-header --project "${HEADER_PROJECT}" --robot "${CMAKE_CURRENT_SOURCE_DIR}/robots/sensors.toml"
+  DEPENDS fire_sim robots/sensors.toml)
+target_sources(unit_tests PRIVATE "${HEADER_PROJECT}/include/fire_robot.hpp")
+target_include_directories(unit_tests PRIVATE "${HEADER_PROJECT}/include")
 
 add_test(NAME unit COMMAND unit_tests)
 add_test(NAME toolchain

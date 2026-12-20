@@ -70,6 +70,19 @@ struct DistanceModel {
     double cone = 0.035;          // rad across. VEX only says very narrow. Assumed
 };
 
+// All assumed: VEX publishes no figures for these, and nobody measured them
+struct InertialModel {
+    double drift = 0.005 * 0.017453292519943295;     // rad/s, typical for a run and steady during it
+    double rate_noise = 0.05 * 0.017453292519943295; // rad/s, on every 10 ms reading
+    double accel_noise = 0.005;                      // g
+};
+
+struct GpsModel {
+    double position_noise = 0.02;                // m
+    double heading_noise = 0.017453292519943295; // rad
+    double period = 0.02;                        // s between readings
+};
+
 // The run, from sim.toml. Every key has a default
 struct Sim {
     bool walls = true;
@@ -89,10 +102,15 @@ struct Sim {
     double autonomous_time = 15, driver_time = 105; // s
 
     DistanceModel distance;
+    InertialModel inertial;
+    GpsModel gps;
 };
 
 // `file` only names the text in errors
 Robot parseRobot(std::string_view text, std::string_view file);
 Sim parseSim(std::string_view text, std::string_view file);
+
+// fire_robot.hpp: the description as a constexpr global for the brain, with the hand-written part of its TOML
+std::string robotHeader(const Robot &robot, std::string_view toml);
 
 } // namespace fire::config

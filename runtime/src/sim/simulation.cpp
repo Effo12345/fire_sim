@@ -211,7 +211,7 @@ Simulation::Simulation(const Options &options, const fire::config::Robot &setup,
 
     const fire::RobotConfig &c = setup_.config;
     for (std::size_t i = 0; i < c.imu_count; ++i) {
-        imus_[c.imus[i].port].emplace(c.imus[i].x, c.imus[i].y, c.parameters.gyro_scale.value);
+        imus_[c.imus[i].port].emplace(c.imus[i], c.parameters.gyro_scale.value, sim_);
     }
 
     for (std::size_t i = 0; i < c.distance_count; ++i) {
@@ -232,6 +232,8 @@ Simulation::Simulation(const Options &options, const fire::config::Robot &setup,
     for (const fire::config::Device &device : setup_.devices) {
         if (device.type == fire::config::DeviceType::Rotation) {
             rotations_[device.port].emplace();
+        } else if (device.type == fire::config::DeviceType::Gps) {
+            gps_[device.port].emplace(device, sim_);
         }
     }
 
@@ -277,7 +279,7 @@ std::uint8_t Simulation::pluggedType(int port) const {
     }
 
     const fire::RobotConfig &c = setup_.config;
-    const auto here = [&](const auto &device) { return std::abs(device.port) == port; };
+    const auto here = [&](const auto &device) { return std::abs(int(device.port)) == port; };
 
     if (std::any_of(c.imus.begin(), c.imus.begin() + c.imu_count, here)) {
         return kImuType;
@@ -344,6 +346,12 @@ Encoder *Simulation::rotation(int port) {
 
 DistanceSensor *Simulation::distance(int port) {
     auto &slot = distances_[static_cast<std::size_t>(port)];
+
+    return slot ? &*slot : nullptr;
+}
+
+GpsSensor *Simulation::gps(int port) {
+    auto &slot = gps_[static_cast<std::size_t>(port)];
 
     return slot ? &*slot : nullptr;
 }
@@ -504,6 +512,12 @@ void Simulation::stepSensors(const fire::PlantState &before, double dt) {
     for (auto &sensor : distances_) {
         if (sensor) {
             sensor->sense(world_, after.pose, static_cast<double>(ms_) * dt);
+        }
+    }
+
+    for (auto &sensor : gps_) {
+        if (sensor) {
+            sensor->sense(after, static_cast<double>(ms_) * dt);
         }
     }
 

@@ -34,7 +34,7 @@ add_subdirectory(sysid)
 
 set(TOMLPLUSPLUS_DIR "${PROJECT_SOURCE_DIR}/.cache/tomlplusplus/tomlplusplus-3.4.0" CACHE PATH
   "toml++ source, from tools/fetch.py")
-add_library(fire_config STATIC config/src/robot.cpp config/src/sim.cpp)
+add_library(fire_config STATIC config/src/header.cpp config/src/robot.cpp config/src/sim.cpp)
 target_include_directories(fire_config PUBLIC config/include)
 target_include_directories(fire_config SYSTEM PRIVATE "${TOMLPLUSPLUS_DIR}/include")
 target_link_libraries(fire_config PUBLIC fire_model)
@@ -43,7 +43,7 @@ add_library(fire_world STATIC world/src/world.cpp)
 target_include_directories(fire_world PUBLIC world/include)
 target_link_libraries(fire_world PUBLIC fire_model)
 
-add_library(fire_sim_app STATIC app/src/build.cpp app/src/check.cpp app/src/process.cpp)
+add_library(fire_sim_app STATIC app/src/build.cpp app/src/check.cpp app/src/init.cpp app/src/process.cpp)
 target_include_directories(fire_sim_app PUBLIC app/src)
 target_link_libraries(fire_sim_app PUBLIC fire_config)
 target_compile_definitions(fire_sim_app PRIVATE FIRE_SIM_VERSION_TEXT="${FIRE_SIM_VERSION_NUMBER}")

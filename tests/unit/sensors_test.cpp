@@ -86,3 +86,59 @@ TEST_CASE("distance readings wait, hold, and stop at the range") {
     sensor.sense(kField, {1.7, 0, 0}, 0.4);
     CHECK(sensor.confidence() == 10);
 }
+
+TEST_CASE("the gyro drifts and jitters unless it is ideal") {
+    const auto turnedAfterMinute = [](bool ideal, std::uint32_t seed) {
+        fire::config::Sim sim;
+        sim.ideal = ideal;
+        sim.seed = seed;
+        fire::Imu mount;
+        mount.port = 8;
+        Inertial imu(mount, 1, sim);
+        const fire::PlantState still{};
+
+        for (std::uint64_t ms = 10; ms <= 60000; ms += 10) {
+            imu.sense(still, 0);
+            imu.publish(ms);
+        }
+
+        return imu.rotation();
+    };
+
+    CHECK(turnedAfterMinute(true, 1) == 0);
+
+    std::vector<double> turned;
+    for (std::uint32_t seed = 0; seed < 400; ++seed) {
+        turned.push_back(turnedAfterMinute(false, seed));
+    }
+
+    // 0.005 deg/s of drift for 60 s, with noise that adds 0.05 * 0.01 * sqrt(6000) = 0.039
+    CHECK(spreadOf(turned).deviation == Approx(std::hypot(0.3, 0.039)).epsilon(0.12));
+    CHECK(turnedAfterMinute(false, 3) == turnedAfterMinute(false, 3));
+}
+
+TEST_CASE("the GPS reports the point the code's offset names") {
+    fire::config::Sim sim;
+    sim.ideal = true;
+    fire::config::Device mount;
+    mount.port = 13;
+    mount.x = -0.1f; // Behind the middle
+    mount.y = 0.05f; // Left of it
+    GpsSensor gps(mount, sim);
+
+    for (const double yaw : {0.0, 1.0, -2.5}) {
+        fire::PlantState state{};
+        state.pose = {0.4, -0.7, yaw};
+        gps.sense(state, 1 + yaw);
+        gps.sense(state, 10);
+
+        gps.offset_x = gps.offset_y = 0;
+        CHECK(gps.x() == Approx(0.4 - 0.1 * std::cos(yaw) - 0.05 * std::sin(yaw)));
+
+        gps.offset_x = -0.05;
+        gps.offset_y = -0.1;
+        CHECK(gps.x() == Approx(0.4));
+        CHECK(gps.y() == Approx(-0.7));
+        CHECK(std::remainder(gps.heading() - (90 - yaw * 57.29577951), 360) == Approx(0).epsilon(1e-6));
+    }
+}

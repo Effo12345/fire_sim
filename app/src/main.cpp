@@ -1,11 +1,17 @@
 #include "build.hpp"
 #include "check.hpp"
+#include "init.hpp"
 #include "process.hpp"
 
+#include <fire/config.hpp>
+
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -16,9 +22,11 @@ namespace {
 constexpr const char *kUsage =
     "fire_sim runs a PROS 4 project on a simulated robot.\n"
     "\n"
+    "  fire_sim init [options]              Write a robot.toml and sim.toml to fill in\n"
     "  fire_sim build [options]             Compile the project and print the program's path\n"
     "  fire_sim run --headless [options]    Compile and run as fast as possible\n"
     "  fire_sim check [options]             Check robot.toml and print what it works out to\n"
+    "  fire_sim robot-header [options]      Write include/fire_robot.hpp for fire_sysid\n"
     "\n"
     "Options:\n"
     "  --project DIR     The PROS project (default: the current folder)\n"
@@ -41,6 +49,20 @@ std::string environment(const char *name, const char *fallback) {
     return value ? value : fallback;
 }
 
+void writeRobotHeader(const std::string &robot, const std::filesystem::path &project) {
+    std::ifstream in(robot, std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    const std::string header = fire::config::robotHeader(fire::config::parseRobot(text, robot), text);
+
+    const std::filesystem::path path = project / "include" / "fire_robot.hpp";
+    std::ofstream out(path, std::ios::binary);
+    out << header;
+    if (!out.flush()) {
+        throw std::runtime_error("can't write " + path.string());
+    }
+    std::printf("wrote %s\n", path.string().c_str());
+}
+
 int run(const std::vector<std::string> &arguments) {
     if (arguments.empty() || arguments[0] == "--help" || arguments[0] == "help") {
         std::fputs(kUsage, stdout);
@@ -48,7 +70,8 @@ int run(const std::vector<std::string> &arguments) {
     }
 
     const std::string &action = arguments[0];
-    if (action != "build" && action != "run" && action != "check") {
+    const std::vector<std::string> actions{"init", "build", "run", "check", "robot-header"};
+    if (std::find(actions.begin(), actions.end(), action) == actions.end()) {
         std::fprintf(stderr, "fire_sim: unknown command \"%s\"\n\n%s", action.c_str(), kUsage);
         return 2;
     }
@@ -106,6 +129,11 @@ int run(const std::vector<std::string> &arguments) {
         throw std::runtime_error("--target only works with build");
     }
 
+    if (action == "init") {
+        initProject(settings.project);
+        return 0;
+    }
+
     if (robot.empty()) {
         robot = (settings.project / "robot.toml").string();
     }
@@ -116,6 +144,11 @@ int run(const std::vector<std::string> &arguments) {
 
     if (action == "check") {
         checkRobot(robot);
+        return 0;
+    }
+
+    if (action == "robot-header") {
+        writeRobotHeader(robot, settings.project);
         return 0;
     }
 

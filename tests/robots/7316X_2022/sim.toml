@@ -1,0 +1,14 @@
+# Where RightFull starts on a full field. The robot's odometry divides by the change in heading, which a perfect gyro
+# leaves at zero on a straight line, so it needs realistic sensors
+schema_version = 1
+
+[start]
+position = [-57.5, -36.25]
+heading = 0
+
+[run]
+realism = "realistic"
+
+[match]
+autonomous = 5.0
+driver = 8.0

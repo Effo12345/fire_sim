@@ -1,7 +1,7 @@
-"""Downloads one pinned dependency, checks its SHA-256 and unpacks it. Usage: fetch.py zig|pros|doctest|googletest|tomlplusplus OUT
+"""Downloads one pinned dependency, checks its SHA-256 and unpacks it. Usage: fetch.py NAME OUT
 
-Prints where the result is: the folder of the zig program, the PROS template, the folder to include doctest from, or
-a library's source.
+NAME is zig, pros, doctest or one of SOURCES. Prints where the result is: the folder of the zig program, the PROS
+template, the folder to include doctest from, or the source.
 The PROS template contains VEX's proprietary library, so it is never committed.
 """
 
@@ -27,12 +27,16 @@ PROS_SHA256 = "96e3615674598a2a7de2034b43cc0ecb12c6d0f5a005e2974993c271122470fa"
 DOCTEST_URL = "https://raw.githubusercontent.com/doctest/doctest/v2.5.3/doctest/doctest.h"
 DOCTEST_SHA256 = "cfd518a3ef90f67e1f3ba514df23fb3627437de1a2feeba78cf5062a40021421"
 
-# Source archives from GitHub: repository, tag, folder inside, SHA-256
+# Source archives from GitHub: repository, tag or commit, folder inside, SHA-256
 SOURCES = {
     "googletest": ("google/googletest", "v1.18.0", "googletest-1.18.0",
                    "6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5"),
     "tomlplusplus": ("marzer/tomlplusplus", "v3.4.0", "tomlplusplus-3.4.0",
                      "8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155"),
+    # A team's PROS 3 robot, ported by tests/robots/7316X_2022/pros4.patch
+    "7316X_2022": ("Effo12345/7316X_2022", "32d81f147f97ed134b21f50cdabba2f6f3418be3",
+                   "7316X_2022-32d81f147f97ed134b21f50cdabba2f6f3418be3",
+                   "76d6c240ef1222cbb17943d9c79e96cf1b2900564a8bb1e531e830da544db3c6"),
 }
 
 
@@ -75,9 +79,10 @@ def fetch_doctest(out):
 
 
 def fetch_source(name, out):
-    repository, tag, folder, checksum = SOURCES[name]
+    repository, version, folder, checksum = SOURCES[name]
+    reference = f"refs/tags/{version}" if version.startswith("v") else version
     archive = out / f"{folder}.tar.gz"
-    download(f"https://github.com/{repository}/archive/refs/tags/{tag}.tar.gz", archive, checksum)
+    download(f"https://github.com/{repository}/archive/{reference}.tar.gz", archive, checksum)
     shutil.unpack_archive(archive, out)
 
     return out / folder

@@ -22,6 +22,15 @@ void share(Table &table, const std::string &key, double &value, double most) {
         table.fail(key, "must be between 0 and " + std::to_string(int(most)));
     }
 }
+
+void notNegative(Table &table, const std::string &key, double &value, double scale = 1) {
+    if (table.has(key)) {
+        value = table.number(key) * scale;
+        if (value < 0) {
+            table.fail(key, "must not be negative");
+        }
+    }
+}
 } // namespace
 
 Sim parseSim(std::string_view text, std::string_view file) {
@@ -36,7 +45,7 @@ Sim parseSim(std::string_view text, std::string_view file) {
     double length = 0.0254;
     if (root.has("units")) {
         Table units = root.table("units");
-        length = units.choice("length", kLengths);
+        length = units.has("length") ? units.choice("length", kLengths) : length;
         units.finish();
     }
 
@@ -105,16 +114,29 @@ Sim parseSim(std::string_view text, std::string_view file) {
     if (root.has("distance")) {
         Table distance = root.table("distance");
         DistanceModel &d = sim.distance;
-        d.near_error = distance.number("near_error", d.near_error / length) * length;
+        notNegative(distance, "near_error", d.near_error, length);
         share(distance, "relative_error", d.relative_error, 1);
         share(distance, "fixed_share", d.fixed_share, 1);
         positive(distance, "period", d.period);
         share(distance, "startup", d.startup, 60);
-        d.cone = distance.number("cone", d.cone / kRadians) * kRadians;
-        if (d.near_error < 0 || d.cone < 0) {
-            distance.fail(d.cone < 0 ? "cone" : "near_error", "must not be negative");
-        }
+        notNegative(distance, "cone", d.cone, kRadians);
         distance.finish();
+    }
+
+    if (root.has("inertial")) {
+        Table inertial = root.table("inertial");
+        notNegative(inertial, "drift", sim.inertial.drift, kRadians);
+        notNegative(inertial, "rate_noise", sim.inertial.rate_noise, kRadians);
+        notNegative(inertial, "accel_noise", sim.inertial.accel_noise);
+        inertial.finish();
+    }
+
+    if (root.has("gps")) {
+        Table gps = root.table("gps");
+        notNegative(gps, "position_noise", sim.gps.position_noise, length);
+        notNegative(gps, "heading_noise", sim.gps.heading_noise, kRadians);
+        positive(gps, "period", sim.gps.period);
+        gps.finish();
     }
 
     root.finish();

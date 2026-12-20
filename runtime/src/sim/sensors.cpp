@@ -19,8 +19,22 @@ double wrapped(double value, double period) {
 }
 } // namespace
 
+double Noise::normal() {
+    double sum = -6;
+    for (int i = 0; i < 12; ++i) {
+        sum += double(random_() >> 11) * 0x1p-53;
+    }
+
+    return sum;
+}
+
 double Encoder::shaftAngle() const {
     return wrapped(direction() * published_angle_, 2 * std::numbers::pi);
+}
+
+Inertial::Inertial(const fire::Imu &mount, double scale, const fire::config::Sim &sim)
+    : x_(mount.x), y_(mount.y), scale_(scale), model_(sim.inertial), ideal_(sim.ideal), noise_(sim.seed, mount.port) {
+    drift_ = model_.drift * kDegrees * noise_.normal();
 }
 
 void Inertial::calibrate(std::uint64_t now) {
@@ -39,12 +53,22 @@ void Inertial::sense(const fire::PlantState &state, double turned) {
 
 void Inertial::publish(std::uint64_t now) {
     const bool was_calibrating = calibrating();
+    const double elapsed = double(now - now_) / 1000;
     now_ = now;
 
     turned_ = sensed_turned_;
     rate_ = sensed_rate_;
     forward_ = sensed_forward_;
     left_ = sensed_left_;
+
+    if (!ideal_) {
+        const double wrong = drift_ + model_.rate_noise * kDegrees * noise_.normal();
+        sensed_turned_ += wrong * elapsed;
+        turned_ = sensed_turned_;
+        rate_ += wrong;
+        forward_ += model_.accel_noise * noise_.normal();
+        left_ += model_.accel_noise * noise_.normal();
+    }
 
     // Calibration ends with everything at zero
     if (was_calibrating) {
@@ -80,17 +104,8 @@ constexpr double kRangeLoss = 0.5;
 
 DistanceSensor::DistanceSensor(const fire::DistanceSensor &mount, const fire::config::Sim &sim)
     : mount_(mount), model_(sim.distance), ideal_(sim.ideal), sees_walls_(mount.height <= sim.wall_height),
-      random_(std::uint64_t(sim.seed) << 8 | mount.port), next_(sim.distance.startup) {
-    fixed_ = normal();
-}
-
-double DistanceSensor::normal() {
-    double sum = -6;
-    for (int i = 0; i < 12; ++i) {
-        sum += double(random_() >> 11) * 0x1p-53;
-    }
-
-    return sum;
+      noise_(sim.seed, mount.port), next_(sim.distance.startup) {
+    fixed_ = noise_.normal();
 }
 
 void DistanceSensor::sense(const fire::World &world, const fire::Pose &pose, double time) {
@@ -112,7 +127,7 @@ void DistanceSensor::sense(const fire::World &world, const fire::Pose &pose, dou
     }
 
     // Drawn every time, so what the sensor sees doesn't change later draws
-    const double noise = normal();
+    const double noise = noise_.normal();
     const bool had_last = ready_ && last_ >= 0;
     ready_ = true;
 
@@ -138,6 +153,36 @@ void DistanceSensor::sense(const fire::World &world, const fire::Pose &pose, dou
     size_ = kWallSize;
     velocity_ = had_last ? (d - last_) / model_.period : 0;
     last_ = d;
+}
+
+//=================================== GPS ===================================//
+
+GpsSensor::GpsSensor(const fire::config::Device &mount, const fire::config::Sim &sim)
+    : mount_(mount), model_(sim.gps), ideal_(sim.ideal), noise_(sim.seed, mount.port) {}
+
+void GpsSensor::sense(const fire::PlantState &state, double time) {
+    if (time + 1e-9 < next_) {
+        return;
+    }
+    next_ += model_.period;
+
+    const double c = std::cos(state.pose.yaw), s = std::sin(state.pose.yaw);
+    const double spread = error();
+    x_ = state.pose.x + c * mount_.x - s * mount_.y + spread * noise_.normal();
+    y_ = state.pose.y + s * mount_.x + c * mount_.y + spread * noise_.normal();
+
+    const double wrong = (ideal_ ? 0 : model_.heading_noise) * noise_.normal();
+    turned_ = 90 - (state.pose.yaw + mount_.heading + wrong) * kDegrees;
+    heading_ = wrapped(turned_, 360);
+    rate_ = -state.w * kDegrees;
+}
+
+double GpsSensor::x() const {
+    return x_ - offset_x * std::cos(heading_ / kDegrees) - offset_y * std::sin(heading_ / kDegrees);
+}
+
+double GpsSensor::y() const {
+    return y_ + offset_x * std::sin(heading_ / kDegrees) - offset_y * std::cos(heading_ / kDegrees);
 }
 
 } // namespace fire_sim

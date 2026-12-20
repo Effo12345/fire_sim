@@ -67,6 +67,7 @@ class Simulation {
     Inertial *imu(int port);
     Encoder *rotation(int port);
     DistanceSensor *distance(int port);
+    GpsSensor *gps(int port);
     Encoder *adiEncoder(int expander, int top); // Smart port, 0 for the brain, and the upper port from 0
 
     ControllerState controller;
@@ -118,6 +119,7 @@ class Simulation {
     std::array<std::optional<Inertial>, kPortCount + 1> imus_;     // By port
     std::array<std::optional<Encoder>, kPortCount + 1> rotations_; // By port
     std::array<std::optional<DistanceSensor>, kPortCount + 1> distances_; // By port
+    std::array<std::optional<GpsSensor>, kPortCount + 1> gps_; // By port
     std::array<std::array<std::optional<Encoder>, 8>, kPortCount + 1> adi_encoders_; // By expander and upper port
     Script script_;
 
