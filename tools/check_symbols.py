@@ -2,15 +2,15 @@
 
 Usage: check_symbols.py ZIG INCLUDE_DIR BUILD_DIR
 
-BUILD_DIR is the .fire_sim/native folder of any built project. Clang lists the declarations, so the names are exactly what a team's
-code will ask the linker for. LVGL is not part of
-the kernel headers and isn't checked.
+BUILD_DIR is the .fire_sim/native folder of any built project. Clang lists the declarations, so the names are exactly
+what a team's code will ask the linker for. LVGL is not part of the kernel headers and isn't checked.
 """
 
 import json
 import pathlib
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,7 +22,10 @@ FUNCTIONS = {"FunctionDecl", "CXXMethodDecl", "CXXConstructorDecl", "CXXDestruct
 def declared(zig, include):
     command = [zig, "c++", "-std=gnu++26", "-I", str(include), "-x", "c++", "-", "-fsyntax-only", "-Xclang",
                "-ast-dump=json"]
-    result = subprocess.run(command, input=SOURCE, capture_output=True, text=True, encoding="utf-8")
+
+    # Zig leaves an empty a.out in the current folder
+    with tempfile.TemporaryDirectory() as folder:
+        result = subprocess.run(command, input=SOURCE, capture_output=True, text=True, encoding="utf-8", cwd=folder)
 
     # Dumping the tree writes no object file, which Zig then reports as its own error. Only real ones count
     errors = [line for line in result.stderr.splitlines() if "error:" in line and "failed to rename" not in line]
@@ -88,7 +91,8 @@ def missing(zig, names, objects):
 
 def main():
     zig, include, objects = sys.argv[1:]
-    names = declared(zig, include)
+    zig = str(pathlib.Path(shutil.which(zig) or zig).absolute())
+    names = declared(zig, pathlib.Path(include).resolve())
     absent = missing(zig, list(names), objects)
 
     print(f"{len(names)} functions declared, {len(absent)} missing")
