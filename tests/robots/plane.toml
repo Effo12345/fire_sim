@@ -1,0 +1,8 @@
+# Room to drive: no walls, and sensors without errors
+schema_version = 1
+
+[field]
+type = "plane"
+
+[run]
+realism = "ideal"

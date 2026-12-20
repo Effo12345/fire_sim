@@ -25,6 +25,7 @@ struct MotorTuning {
     double heat_capacity = 80;    // J/K
     double cooling = 0.13;        // W/K, about a 10 minute time constant
     double ambient = 25;          // C
+    double start = 25;            // C, when the program starts
     double over_temperature = 55; // C, where the first derating step starts
 
     // First-order lag of a motor that drives nothing, s

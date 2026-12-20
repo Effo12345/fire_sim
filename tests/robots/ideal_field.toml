@@ -1,0 +1,5 @@
+# A full field, and sensors without errors
+schema_version = 1
+
+[run]
+realism = "ideal"

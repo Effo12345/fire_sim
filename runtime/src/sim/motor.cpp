@@ -20,7 +20,7 @@ Motor::Motor(float cartridge, bool cartridge_known, const MotorTuning &tuning, c
       rated_speed_(robot.parameters.rotor_speed_limit.value), resistance_(robot.parameters.resistance.value),
       torque_constant_(robot.parameters.torque_constant.value),
       back_emf_constant_(robot.parameters.back_emf_constant.value) {
-    now_.temperature = tuning.ambient;
+    now_.temperature = tuning.start;
     published_ = now_;
 }
 

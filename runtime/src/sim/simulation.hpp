@@ -2,6 +2,7 @@
 // The robot and the match, advanced one tick at a time by the scheduler.
 #include "fire/config.hpp"
 #include "fire/plant.hpp"
+#include "fire/world.hpp"
 #include "sim/motor.hpp"
 #include "sim/script.hpp"
 #include "sim/sensors.hpp"
@@ -29,6 +30,7 @@ enum class Exit : int { Success = 0, BadArguments = 2, Stuck = 3, InitializeTime
 
 struct Options {
     std::string robot;            // Path of robot.toml
+    std::string sim;              // Path of sim.toml, empty for the defaults
     std::string mode = "driver";  // driver, auton, match
     double time = 0;              // s of driver control or autonomous. 0 for the mode's own length
     std::string input;            // Controller script
@@ -56,6 +58,7 @@ class Simulation {
     std::uint8_t pluggedType(int port) const;
 
     // A motor on any port. Unlisted ports get one that spins freely
+    // unless sim.toml says they are missing, which returns null
     Motor *motor(int port);
 
     void commanded(int port); // Checks a motor's setup once, on its first command
@@ -63,6 +66,7 @@ class Simulation {
     // Null if the robot description has none there
     Inertial *imu(int port);
     Encoder *rotation(int port);
+    DistanceSensor *distance(int port);
     Encoder *adiEncoder(int expander, int top); // Smart port, 0 for the brain, and the upper port from 0
 
     ControllerState controller;
@@ -96,7 +100,7 @@ class Simulation {
         bool checked = false;
     };
 
-    explicit Simulation(const Options &options, const fire::config::Robot &setup);
+    explicit Simulation(const Options &options, const fire::config::Robot &setup, const fire::config::Sim &sim);
 
     void stepMotors(double dt);
     void stepSensors(const fire::PlantState &before, double dt);
@@ -106,11 +110,14 @@ class Simulation {
 
     Options options_;
     fire::config::Robot setup_;
+    fire::config::Sim sim_;
     MotorTuning tuning_;
     fire::Plant plant_;
+    fire::World world_;
     std::array<Slot, kPortCount + 1> motors_; // By port
     std::array<std::optional<Inertial>, kPortCount + 1> imus_;     // By port
     std::array<std::optional<Encoder>, kPortCount + 1> rotations_; // By port
+    std::array<std::optional<DistanceSensor>, kPortCount + 1> distances_; // By port
     std::array<std::array<std::optional<Encoder>, 8>, kPortCount + 1> adi_encoders_; // By expander and upper port
     Script script_;
 

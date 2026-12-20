@@ -15,9 +15,12 @@ add_executable(unit_tests
   unit/motor_test.cpp
   unit/robot_test.cpp
   unit/script_test.cpp
+  unit/sensors_test.cpp
+  unit/sim_test.cpp
   unit/world_test.cpp
   ${PROJECT_SOURCE_DIR}/runtime/src/sim/motor.cpp
   ${PROJECT_SOURCE_DIR}/runtime/src/sim/script.cpp
+  ${PROJECT_SOURCE_DIR}/runtime/src/sim/sensors.cpp
 )
 target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
 target_compile_definitions(unit_tests PRIVATE FIRE_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

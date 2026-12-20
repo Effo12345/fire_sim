@@ -142,6 +142,7 @@ CASES = {
     "fire_docs_drive": (TESTS / "robots" / "fire_docs" / "src", ["--input", str(DRIVE), "--time", "5"], 0,
                         check_fire_docs_drive),
     "sensors": (PROGRAMS / "sensors", ["--robot", str(TESTS / "robots" / "sensors.toml"), "--time", "60"], 0, None),
+    "distance": (PROGRAMS / "distance", ["--sim", str(TESTS / "robots" / "ideal_field.toml"), "--time", "60"], 0, None),
     "odometry": (TESTS / "robots" / "fire_docs_odometry" / "src",
                  ["--robot", str(TESTS / "robots" / "fire_docs_odometry" / "robot.toml"), "--mode", "auton"], 0,
                  check_odometry),
@@ -190,6 +191,8 @@ def run(program, arguments, out):
     out.mkdir(parents=True)
     if "--robot" not in arguments:
         arguments = ["--robot", str(FIRE_DOCS), *arguments]
+    if "--sim" not in arguments:
+        arguments = ["--sim", str(TESTS / "robots" / "plane.toml"), *arguments]
     result = subprocess.run([str(program), "--out", str(out), "--sd", str(out / "sdcard"), *arguments],
                             capture_output=True, text=True, timeout=120)
 

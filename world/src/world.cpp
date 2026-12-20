@@ -183,6 +183,17 @@ std::optional<Hit> World::cast(Vec2 from, double direction, double range) const 
     std::optional<Hit> nearest;
 
     for (const Obstacle &obstacle : obstacles_) {
+        // A robot pressed against a wall sinks in slightly, and a sensor on its edge with it
+        const Vec2 start[] = {from};
+        const Separation depth = separation(obstacle.corners, start);
+        if (depth.gap <= 0) {
+            const double facing = -dot(ray, depth.normal);
+            if (facing > 1e-9) {
+                return Hit{0, std::acos(std::min(1.0, facing))};
+            }
+            continue;
+        }
+
         for (std::size_t i = 0; i < obstacle.corners.size(); ++i) {
             const Vec2 a = obstacle.corners[i], edge = obstacle.corners[(i + 1) % obstacle.corners.size()] - a;
             const double across = cross(ray, edge);

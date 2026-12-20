@@ -315,6 +315,7 @@ fs::path buildProject(const BuildSettings &settings) {
                                                  "-I" + text(runtime / "shim"),
                                                  "-I" + text(settings.home / "model" / "include"),
                                                  "-I" + text(settings.home / "config" / "include"),
+                                                 "-I" + text(settings.home / "world" / "include"),
                                                  "-fno-sanitize=undefined"};
     std::vector<std::string> own_flags = runtime_flags;
     own_flags.insert(own_flags.end(), {"-Wall", "-Wextra"});
@@ -328,7 +329,7 @@ fs::path buildProject(const BuildSettings &settings) {
     std::vector<std::string> shared_flags = own_flags;
     shared_flags.insert(shared_flags.end(), {"-isystem", text(settings.toml / "include")});
 
-    for (const char *folder : {"model", "config"}) {
+    for (const char *folder : {"model", "config", "world"}) {
         for (const fs::path &source : sourcesIn(settings.home / folder / "src")) {
             add(runtime_objects, source, fs::path("runtime") / folder / source.filename(), "gnu++26", shared_flags);
         }

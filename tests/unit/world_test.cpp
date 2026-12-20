@@ -44,6 +44,10 @@ TEST_CASE("rays meet the walls at the right distance and angle") {
     CHECK(world.cast({0, 0}, kPi / 6, 5)->distance == Approx(kSize / 2 / std::cos(kPi / 6)));
     CHECK(world.cast({0, 0}, kPi / 6, 5)->incidence == Approx(kPi / 6));
     CHECK_FALSE(world.cast({0, 0}, 0, 1));
+
+    // Just inside a wall, looking in and looking out
+    CHECK(world.cast({kSize / 2 + 1e-4, 0}, 0, 5)->distance == 0);
+    CHECK(world.cast({kSize / 2 + 1e-4, 0}, kPi, 5)->distance == Approx(kSize).epsilon(0.001));
     CHECK_FALSE(World().cast({0, 0}, 0, 1000));
 }
 

@@ -95,6 +95,8 @@ Options parseOptions() {
         const std::string &value = arguments[i + 1];
         if (name == "--robot") {
             options.robot = value;
+        } else if (name == "--sim") {
+            options.sim = value;
         } else if (name == "--mode") {
             options.mode = value;
         } else if (name == "--time") {
@@ -115,7 +117,7 @@ Options parseOptions() {
     return options;
 }
 
-std::vector<Phase> phasesFor(const Options &options) {
+std::vector<Phase> phasesFor(const Options &options, const fire::config::Sim &sim) {
     const auto ms = [&](double standard) {
         return static_cast<std::uint32_t>(std::lround((options.time > 0 ? options.time : standard) * 1000));
     };
@@ -125,14 +127,14 @@ std::vector<Phase> phasesFor(const Options &options) {
     }
 
     if (options.mode == "auton") {
-        return {{kConnected | kDisabled, 500}, {kConnected | kAutonomous, ms(15)}};
+        return {{kConnected | kDisabled, 500}, {kConnected | kAutonomous, ms(sim.autonomous_time)}};
     }
 
     if (options.mode == "match") {
         return {{kConnected | kDisabled, 1000},
-                {kConnected | kAutonomous, 15000},
+                {kConnected | kAutonomous, static_cast<std::uint32_t>(std::lround(sim.autonomous_time * 1000))},
                 {kConnected | kDisabled, 1000},
-                {kConnected, ms(105)}};
+                {kConnected, ms(sim.driver_time)}};
     }
 
     reject("--mode must be driver, auton or match, not \"" + options.mode + "\"");
@@ -170,8 +172,14 @@ Simulation &Simulation::get() {
             reject("can't read " + options.robot);
         }
 
+        std::string run = "schema_version = 1";
+        if (!options.sim.empty() && !readHostFile(options.sim, run)) {
+            reject("can't read " + options.sim);
+        }
+
         try {
-            return new Simulation(options, fire::config::parseRobot(text, options.robot));
+            return new Simulation(options, fire::config::parseRobot(text, options.robot),
+                                  fire::config::parseSim(run, options.sim));
         } catch (const fire::config::Error &error) {
             reject(error.what());
         }
@@ -180,8 +188,15 @@ Simulation &Simulation::get() {
     return *simulation;
 }
 
-Simulation::Simulation(const Options &options, const fire::config::Robot &setup)
-    : options_(options), setup_(setup), plant_(setup.config), phases_(phasesFor(options)) {
+Simulation::Simulation(const Options &options, const fire::config::Robot &setup, const fire::config::Sim &sim)
+    : options_(options), setup_(setup), sim_(sim), plant_(setup.config), phases_(phasesFor(options, sim)) {
+    tuning_.start = sim.motor_temperature;
+    plant_.setBatteryVoltage(sim.battery_voltage);
+    plant_.reset({sim.start_x, sim.start_y, sim.start_heading});
+    if (sim.walls) {
+        world_ = fire::World(fire::perimeter(sim.size_x, sim.size_y));
+    }
+
     for (std::size_t i = 0; i < setup_.config.motor_count; ++i) {
         const fire::DriveMotor &drive = setup_.config.motors[i];
         Slot &slot = motors_[static_cast<std::size_t>(std::abs(drive.port))];
@@ -197,6 +212,10 @@ Simulation::Simulation(const Options &options, const fire::config::Robot &setup)
     const fire::RobotConfig &c = setup_.config;
     for (std::size_t i = 0; i < c.imu_count; ++i) {
         imus_[c.imus[i].port].emplace(c.imus[i].x, c.imus[i].y, c.parameters.gyro_scale.value);
+    }
+
+    for (std::size_t i = 0; i < c.distance_count; ++i) {
+        distances_[c.distances[i].port].emplace(c.distances[i], sim_);
     }
 
     for (std::size_t i = 0; i < c.tracking_count; ++i) {
@@ -282,7 +301,7 @@ std::uint8_t Simulation::pluggedType(int port) const {
 Motor *Simulation::motor(int port) {
     Slot &slot = motors_[static_cast<std::size_t>(port)];
 
-    if (!slot.motor && pluggedType(port) == 0) {
+    if (!slot.motor && pluggedType(port) == 0 && sim_.unlisted_motors_spin) {
         slot.motor = std::make_unique<Motor>(18.0f, false, tuning_, setup_.config);
         warnOnce("the code uses a motor on port " + std::to_string(port) +
                  ", which isn't in the robot description. It spins freely");
@@ -319,6 +338,12 @@ Inertial *Simulation::imu(int port) {
 
 Encoder *Simulation::rotation(int port) {
     auto &slot = rotations_[static_cast<std::size_t>(port)];
+
+    return slot ? &*slot : nullptr;
+}
+
+DistanceSensor *Simulation::distance(int port) {
+    auto &slot = distances_[static_cast<std::size_t>(port)];
 
     return slot ? &*slot : nullptr;
 }
@@ -446,6 +471,7 @@ void Simulation::stepMotors(double dt) {
 
     checkFighting(inputs);
     plant_.step({inputs.data(), setup_.config.motor_count}, {}, dt);
+    world_.collide(plant_, setup_.config, dt);
     distance_ += std::abs(plant_.state().vx) * dt;
 
     for (Slot &slot : motors_) {
@@ -472,6 +498,12 @@ void Simulation::stepSensors(const fire::PlantState &before, double dt) {
     for (auto &imu : imus_) {
         if (imu) {
             imu->sense(after, after.pose.yaw - before.pose.yaw);
+        }
+    }
+
+    for (auto &sensor : distances_) {
+        if (sensor) {
+            sensor->sense(world_, after.pose, static_cast<double>(ms_) * dt);
         }
     }
 

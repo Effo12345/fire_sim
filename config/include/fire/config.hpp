@@ -60,7 +60,39 @@ struct Robot {
     std::vector<std::string> warnings;
 };
 
+// VEX gives limits, not noise, so how these divide and everything marked assumed is a prior
+struct DistanceModel {
+    double near_error = 0.015;    // m, VEX: about 15 mm below 200 mm
+    double relative_error = 0.05; // VEX: about 5% above
+    double fixed_share = 0.5;     // Of the variance, the part that stays the same all run. Assumed
+    double period = 0.033;        // s between measurements. A VEX Forum post, unverified
+    double startup = 0.1;         // s until the first one. Assumed
+    double cone = 0.035;          // rad across. VEX only says very narrow. Assumed
+};
+
+// The run, from sim.toml. Every key has a default
+struct Sim {
+    bool walls = true;
+    double size_x = 140.5 * 0.0254, size_y = 140.5 * 0.0254; // m, inside. Override manual 2.1, Appendix A
+    double wall_height = 11.5 * 0.0254;                      // m
+
+    double start_x = 0, start_y = 0, start_heading = 0; // From the middle of the field, rad
+
+    std::uint32_t seed = 1;
+    bool ideal = false; // Sensors without errors
+    double speed = 1;   // Of real time, in the viewer
+
+    double battery_voltage = 12.8;
+    double motor_temperature = 25; // C
+    bool unlisted_motors_spin = true;
+
+    double autonomous_time = 15, driver_time = 105; // s
+
+    DistanceModel distance;
+};
+
 // `file` only names the text in errors
 Robot parseRobot(std::string_view text, std::string_view file);
+Sim parseSim(std::string_view text, std::string_view file);
 
 } // namespace fire::config

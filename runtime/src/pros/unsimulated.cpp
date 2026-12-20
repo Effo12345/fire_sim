@@ -196,20 +196,6 @@ double aivision_get_temperature(uint8_t port) {
     return onPort<double>(port, E_DEVICE_AIVISION, "AI Vision sensor", 0.0, PROS_ERR_F);
 }
 
-//============================= Distance sensor =============================//
-int32_t distance_get(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_DISTANCE, "distance sensor", 0, PROS_ERR);
-}
-int32_t distance_get_confidence(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_DISTANCE, "distance sensor", 0, PROS_ERR);
-}
-int32_t distance_get_object_size(uint8_t port) {
-    return onPort<int32_t>(port, E_DEVICE_DISTANCE, "distance sensor", 0, PROS_ERR);
-}
-double distance_get_object_velocity(uint8_t port) {
-    return onPort<double>(port, E_DEVICE_DISTANCE, "distance sensor", 0.0, PROS_ERR_F);
-}
-
 //============================= Three-wire port =============================//
 adi_port_config_e_t ext_adi_port_get_config(uint8_t, uint8_t) {
     return fixed<adi_port_config_e_t>("three-wire port", adi_port_config_e_t{});

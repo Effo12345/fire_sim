@@ -22,6 +22,7 @@ constexpr const char *kUsage =
     "\n"
     "Options:\n"
     "  --project DIR     The PROS project (default: the current folder)\n"
+    "  --sim FILE        Field, start pose and sensor errors (default: sim.toml in the project, if there is one)\n"
     "  --auton           Run autonomous, as if connected to a competition switch\n"
     "  --match           Run a full match\n"
     "  --time SECONDS    Length of driver control, or of autonomous with --auton\n"
@@ -59,7 +60,7 @@ int run(const std::vector<std::string> &arguments) {
     settings.zig = environment("FIRE_SIM_ZIG", "zig");
 
     std::vector<std::string> passed;
-    std::string sd, robot;
+    std::string sd, robot, sim;
     bool headless = false;
 
     for (std::size_t i = 1; i < arguments.size(); ++i) {
@@ -88,6 +89,8 @@ int run(const std::vector<std::string> &arguments) {
             sd = value();
         } else if (name == "--robot") {
             robot = value();
+        } else if (name == "--sim") {
+            sim = value();
         } else if (name == "--time" || name == "--input" || name == "--out" || name == "--watchdog") {
             passed.insert(passed.end(), {name, value()});
         } else {
@@ -123,6 +126,13 @@ int run(const std::vector<std::string> &arguments) {
     }
 
     std::vector<std::string> command{program, "--robot", robot, "--sd", sd.empty() ? (settings.project / "sdcard").string() : sd};
+    if (sim.empty() && std::filesystem::exists(settings.project / "sim.toml")) {
+        sim = (settings.project / "sim.toml").string();
+    }
+
+    if (!sim.empty()) {
+        command.insert(command.end(), {"--sim", sim});
+    }
     command.insert(command.end(), passed.begin(), passed.end());
 
     return runProcess(command);
