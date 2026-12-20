@@ -39,6 +39,10 @@ target_include_directories(fire_config PUBLIC config/include)
 target_include_directories(fire_config SYSTEM PRIVATE "${TOMLPLUSPLUS_DIR}/include")
 target_link_libraries(fire_config PUBLIC fire_model)
 
+add_library(fire_world STATIC world/src/world.cpp)
+target_include_directories(fire_world PUBLIC world/include)
+target_link_libraries(fire_world PUBLIC fire_model)
+
 add_library(fire_sim_app STATIC app/src/build.cpp app/src/check.cpp app/src/process.cpp)
 target_include_directories(fire_sim_app PUBLIC app/src)
 target_link_libraries(fire_sim_app PUBLIC fire_config)

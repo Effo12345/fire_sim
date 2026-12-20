@@ -15,13 +15,14 @@ add_executable(unit_tests
   unit/motor_test.cpp
   unit/robot_test.cpp
   unit/script_test.cpp
+  unit/world_test.cpp
   ${PROJECT_SOURCE_DIR}/runtime/src/sim/motor.cpp
   ${PROJECT_SOURCE_DIR}/runtime/src/sim/script.cpp
 )
 target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/runtime/src)
 target_compile_definitions(unit_tests PRIVATE FIRE_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(unit_tests SYSTEM PRIVATE ${DOCTEST_INCLUDE_DIR})
-target_link_libraries(unit_tests PRIVATE fire_sim_app fire_config fire_model)
+target_link_libraries(unit_tests PRIVATE fire_sim_app fire_config fire_world fire_model)
 
 add_test(NAME unit COMMAND unit_tests)
 add_test(NAME toolchain
