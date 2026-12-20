@@ -185,6 +185,7 @@ schema_version = 1
 # seed = 1                   # another seed gives other sensor errors
 # realism = "realistic"      # realistic, or ideal for sensors without errors
 # speed = 1.0                # of real time, in the viewer
+# sd_card = "sdcard"         # folder in the project that stands in for the SD card
 
 [defaults]
 # unlisted_motors = "free"   # motors that robot.toml doesn't list spin freely, or are missing
@@ -196,6 +197,32 @@ schema_version = 1
 [match]
 # autonomous = 15.0          # s
 # driver = 105.0
+
+# The viewer's controls. Keys are A to Z, 0 to 9, Up, Down, Left and Right
+[gamepad]
+# deadband = 0.05            # of a stick's travel
+
+[keyboard]
+# left_stick_up = "W"
+# left_stick_down = "S"
+# left_stick_left = "A"
+# left_stick_right = "D"
+# right_stick_up = "Up"
+# right_stick_down = "Down"
+# right_stick_left = "Left"
+# right_stick_right = "Right"
+# l1 = "Q"
+# l2 = "Z"
+# r1 = "E"
+# r2 = "C"
+# up = "I"
+# down = "K"
+# left = "J"
+# right = "L"
+# x = "1"
+# b = "2"
+# y = "3"
+# a = "4"
 
 # The errors below are assumptions, except where they name VEX
 [distance]

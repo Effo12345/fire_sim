@@ -33,6 +33,11 @@ SOURCES = {
                    "6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5"),
     "tomlplusplus": ("marzer/tomlplusplus", "v3.4.0", "tomlplusplus-3.4.0",
                      "8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155"),
+    "glfw": ("glfw/glfw", "3.4", "glfw-3.4", "c038d34200234d071fae9345bc455e4a8f2f544ab60150765d7704e08f3dac01"),
+    "imgui": ("ocornut/imgui", "v1.91.4", "imgui-1.91.4",
+              "a455c28d987c78ddf56aab98ce0ff0fda791a23a2ec88ade46dd106b837f0923"),
+    "implot": ("epezent/implot", "v0.17", "implot-0.17",
+               "0aa3ff4fb97e553608e6758e77980eedf01745628fe6c025e647f941ae674127"),
     # A team's PROS 3 robot, ported by tests/robots/7316X_2022/pros4.patch
     "7316X_2022": ("Effo12345/7316X_2022", "32d81f147f97ed134b21f50cdabba2f6f3418be3",
                    "7316X_2022-32d81f147f97ed134b21f50cdabba2f6f3418be3",
@@ -80,7 +85,7 @@ def fetch_doctest(out):
 
 def fetch_source(name, out):
     repository, version, folder, checksum = SOURCES[name]
-    reference = f"refs/tags/{version}" if version.startswith("v") else version
+    reference = f"refs/tags/{version}" if len(version) < 40 else version
     archive = out / f"{folder}.tar.gz"
     download(f"https://github.com/{repository}/archive/{reference}.tar.gz", archive, checksum)
     shutil.unpack_archive(archive, out)

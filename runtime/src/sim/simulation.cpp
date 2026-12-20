@@ -8,6 +8,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <limits>
+#include <numbers>
+#include <thread>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -107,6 +110,10 @@ Options parseOptions() {
             options.out = value;
         } else if (name == "--sd") {
             options.sd = value;
+        } else if (name == "--viewer") {
+            options.viewer = std::atoi(value.c_str());
+        } else if (name == "--token") {
+            options.token = std::strtoull(value.c_str(), nullptr, 10);
         } else if (name == "--watchdog") {
             Scheduler::get().settings.watchdog = number(name, value);
         } else {
@@ -138,6 +145,35 @@ std::vector<Phase> phasesFor(const Options &options, const fire::config::Sim &si
     }
 
     reject("--mode must be driver, auton or match, not \"" + options.mode + "\"");
+}
+
+// With a viewer the last phase lasts until someone picks another
+std::vector<Phase> livePhases(link::Mode mode, const fire::config::Sim &sim) {
+    constexpr std::uint32_t kForever = std::numeric_limits<std::uint32_t>::max();
+    const auto ms = [](double seconds) { return static_cast<std::uint32_t>(std::lround(seconds * 1000)); };
+    const Phase off{kConnected | kDisabled, kForever}, pause{kConnected | kDisabled, 1000};
+    const Phase autonomous{kConnected | kAutonomous, ms(sim.autonomous_time)};
+
+    switch (mode) {
+    case link::Mode::Driver:
+        return {{0, kForever}};
+    case link::Mode::Autonomous:
+        return {{kConnected | kDisabled, 500}, autonomous, off};
+    case link::Mode::Match:
+        return {pause, autonomous, pause, {kConnected, ms(sim.driver_time)}, off};
+    case link::Mode::Disabled:
+        break;
+    }
+
+    return {off};
+}
+
+std::string describe(std::uint8_t status) {
+    if (status & kDisabled) {
+        return "robot disabled";
+    }
+
+    return status & kAutonomous ? "autonomous enabled" : "driver control enabled";
 }
 
 std::string jsonText(const std::string &text) {
@@ -264,6 +300,20 @@ Simulation::Simulation(const Options &options, const fire::config::Robot &setup,
                      "# motor,ms,port,commanded_mV,position,rpm,mA\n"
                      "# pose,ms,x,y,yaw\n# plot,ms,name,value\n# event,ms,text\n",
                      setup_.name.c_str(), options_.mode.c_str());
+    }
+
+    if (options_.viewer != 0) {
+        link_ = std::make_unique<link::Connection>(
+            link::Connection::connect(static_cast<std::uint16_t>(options_.viewer)));
+        if (!link_->open()) {
+            reject("can't reach the viewer");
+        }
+
+        link_->send(link::Kind::Hello, link::Hello{link::kVersion, 0, options_.token});
+        phases_ = livePhases(options_.mode == "auton"   ? link::Mode::Autonomous
+                             : options_.mode == "match" ? link::Mode::Match
+                                                        : link::Mode::Driver,
+                             sim_);
     }
 
     for (const std::string &warning : setup_.warnings) {
@@ -408,7 +458,7 @@ void Simulation::tick(std::uint64_t ms) {
 
             ++phase_;
             phase_start_ = ms_;
-            event("competition status " + std::to_string(status()));
+            event(describe(status()));
         }
     } else if (static_cast<double>(ms_) >= options_.initialize_limit * 1000) {
         finish(Exit::InitializeTimeout,
@@ -449,6 +499,10 @@ void Simulation::tick(std::uint64_t ms) {
 
     if (ms_ % kTracePeriod == 0) {
         sample(ms_);
+    }
+
+    if (link_) {
+        followViewer();
     }
 }
 
@@ -493,7 +547,7 @@ void Simulation::stepMotors(double dt) {
         const auto &state = plant_.state();
         const auto &output = plant_.output();
 
-        slot.motor->sense(sign * state.angle[drive.group] * drive.ratio,
+        slot.motor->sense(sign * (shaft_before_[drive.group] + state.angle[drive.group]) * drive.ratio,
                           sign * state.speed[drive.group] * drive.ratio, sign * output.motor_current[i],
                           sign * output.motor_torque[i], dt);
     }
@@ -505,9 +559,10 @@ void Simulation::stepSensors(const fire::PlantState &before, double dt) {
 
     for (auto &imu : imus_) {
         if (imu) {
-            imu->sense(after, after.pose.yaw - before.pose.yaw);
+            imu->sense(after, after.pose.yaw - before.pose.yaw + turned_by_hand_);
         }
     }
+    turned_by_hand_ = 0;
 
     for (auto &sensor : distances_) {
         if (sensor) {
@@ -568,7 +623,162 @@ void Simulation::checkFighting(const std::array<fire::MotorInput, fire::kMaxDriv
     }
 }
 
+//================================== Viewer =================================//
+
+void Simulation::followViewer() {
+    takeMessages();
+
+    if (ms_ % kTelemetryPeriod == 0) {
+        sendState();
+    }
+    link_->flush();
+
+    // Holding time still must not look like a stuck task. Neither must a viewer that stopped reading
+    constexpr std::size_t kFull = 1 << 22;
+    while (link_->open() && ((run_.paused && run_.steps == 0) || link_->waiting() > kFull)) {
+        Scheduler::get().alive();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        takeMessages();
+        link_->flush();
+        pace_ms_ = 0;
+    }
+
+    if (!link_->open()) {
+        finish(Exit::Success, "the viewer closed");
+    }
+
+    if (run_.paused) {
+        --run_.steps;
+    } else {
+        pace();
+    }
+}
+
+void Simulation::takeMessages() {
+    for (link::Message message; link_->receive(message);) {
+        switch (message.kind) {
+        case link::Kind::Controller: {
+            link::Controller sent;
+            if (message.read(sent)) {
+                controller.analog = sent.analog;
+                for (std::size_t i = 0; i < kButtonCount; ++i) {
+                    controller.buttons[i] = sent.buttons[i] != 0;
+                }
+            }
+            break;
+        }
+        case link::Kind::Run:
+            message.read(run_);
+            run_.speed = std::clamp(run_.speed, 0.01, 1000.0);
+            pace_ms_ = 0;
+            break;
+        case link::Kind::Place: {
+            link::Pose pose;
+            if (message.read(pose)) {
+                place({pose.x, pose.y, pose.yaw});
+                sendState();
+            }
+            break;
+        }
+        case link::Kind::LcdButtons:
+            message.read(lcd_buttons_);
+            break;
+        case link::Kind::SetMode: {
+            link::Mode mode;
+            if (message.read(mode)) {
+                phases_ = livePhases(mode, sim_);
+                phase_ = 0;
+                phase_start_ = ms_;
+                event(describe(status()));
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    }
+}
+
+void Simulation::sendState() {
+    const fire::PlantState &s = plant_.state();
+    link::State state;
+    state.ms = ms_;
+    state.pose = {s.pose.x, s.pose.y, s.pose.yaw};
+    state.forward = s.vx;
+    state.yaw_rate = s.w;
+    state.battery = plant_.output().battery_voltage;
+    state.status = status();
+    state.initialized = initialized_;
+
+    if (code_pose_) {
+        state.code_pose = {code_pose_->x, code_pose_->y, code_pose_->yaw};
+        state.has_code_pose = 1;
+    }
+
+    if (initialized_) {
+        const Phase &phase = phases_[phase_];
+        state.phase_time = static_cast<double>(ms_ - phase_start_) / 1000;
+        state.phase_length = phase.length == std::numeric_limits<std::uint32_t>::max() ? 0 : phase.length / 1000.0;
+    }
+
+    for (std::size_t port = 1; port < link::kPorts; ++port) {
+        const auto &sensor = distances_[port];
+        state.distance[port] = sensor && sensor->ready() ? sensor->distance() : -1;
+
+        if (const Motor *motor = motors_[port].motor.get()) {
+            state.motors[port] = {1,
+                                  static_cast<std::int32_t>(motor->voltage()),
+                                  static_cast<std::int32_t>(motor->current()),
+                                  static_cast<float>(motor->temperature()),
+                                  motor->velocity(),
+                                  motor->position()};
+        }
+    }
+
+    link_->send(link::Kind::State, state);
+}
+
+// Someone moves the robot by hand: its wheels stay put, but a gyro feels the turn
+void Simulation::place(const fire::Pose &pose) {
+    const fire::PlantState &s = plant_.state();
+    for (std::size_t g = 0; g < fire::kGroups; ++g) {
+        shaft_before_[g] += s.angle[g];
+    }
+    turned_by_hand_ += std::remainder(pose.yaw - s.pose.yaw, 2 * std::numbers::pi);
+
+    plant_.reset(pose);
+}
+
+void Simulation::pace() {
+    using Clock = std::chrono::steady_clock;
+    constexpr auto kTooLate = std::chrono::milliseconds(100); // Start over instead of rushing to catch up
+    const Clock::time_point now = Clock::now();
+
+    if (pace_ms_ == 0) {
+        pace_ms_ = ms_;
+        pace_start_ = now;
+    }
+
+    const std::chrono::duration<double> elapsed(static_cast<double>(ms_ - pace_ms_) * kTickSeconds / run_.speed);
+    const Clock::time_point due = pace_start_ + std::chrono::duration_cast<Clock::duration>(elapsed);
+    if (due > now) {
+        std::this_thread::sleep_until(due);
+    } else if (now - due > kTooLate) {
+        pace_ms_ = 0;
+    }
+}
+
 //================================== Output =================================//
+
+void Simulation::lcd(int line, const std::string &text) {
+    if (trace_) {
+        std::fprintf(trace_, "event,%llu,lcd line %d: %s\n", static_cast<unsigned long long>(ms_), line, text.c_str());
+    }
+
+    if (link_) {
+        link_->send(link::Kind::Lcd, static_cast<std::uint32_t>(line), text);
+    }
+}
 
 void Simulation::sample(std::uint64_t ms) {
     if (!trace_) {
@@ -593,6 +803,10 @@ void Simulation::event(const std::string &text) {
     if (trace_) {
         std::fprintf(trace_, "event,%llu,%s\n", static_cast<unsigned long long>(ms_), text.c_str());
     }
+
+    if (link_) {
+        link_->send(link::Kind::Event, ms_, text);
+    }
 }
 
 void Simulation::warnOnce(const std::string &text) {
@@ -603,6 +817,8 @@ void Simulation::warnOnce(const std::string &text) {
 }
 
 void Simulation::reportPose(double x, double y, double yaw) {
+    code_pose_ = fire::Pose{x, y, yaw};
+
     if (trace_) {
         std::fprintf(trace_, "pose,%llu,%.9g,%.9g,%.9g\n", static_cast<unsigned long long>(ms_), x, y, yaw);
     }
@@ -612,10 +828,19 @@ void Simulation::plot(const std::string &name, double value) {
     if (trace_) {
         std::fprintf(trace_, "plot,%llu,%s,%.9g\n", static_cast<unsigned long long>(ms_), name.c_str(), value);
     }
+
+    if (link_) {
+        link_->send(link::Kind::Plot, link::PlotValue{ms_, value}, name);
+    }
 }
 
 void Simulation::finish(Exit code, const std::string &reason) {
     event(reason);
+
+    if (link_) {
+        link_->send(link::Kind::Finished, static_cast<std::uint32_t>(code), reason);
+        link_->flush();
+    }
 
     if (trace_) {
         std::fclose(trace_);

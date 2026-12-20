@@ -2,11 +2,13 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <stdexcept>
 
 #ifdef _WIN32
 #include <windows.h>
 #else
 #include <cerrno>
+#include <csignal>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -47,11 +49,16 @@ std::string quoted(const std::string &argument) {
     return out + "\"";
 }
 
-int run(const std::vector<std::string> &command, std::string *output) {
+std::wstring commandLine(const std::vector<std::string> &command) {
     std::string line;
     for (const std::string &argument : command) {
         line += (line.empty() ? "" : " ") + quoted(argument);
     }
+
+    return wide(line);
+}
+
+int run(const std::vector<std::string> &command, std::string *output) {
 
     HANDLE read_end = nullptr, write_end = nullptr;
     STARTUPINFOW startup{};
@@ -70,7 +77,7 @@ int run(const std::vector<std::string> &command, std::string *output) {
         startup.hStdError = write_end;
     }
 
-    std::wstring text = wide(line);
+    std::wstring text = commandLine(command);
     PROCESS_INFORMATION process{};
     const bool started =
         CreateProcessW(nullptr, text.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process);
@@ -148,6 +155,66 @@ int run(const std::vector<std::string> &command, std::string *output) {
 }
 #endif
 } // namespace
+
+#ifdef _WIN32
+Child::Child(const std::vector<std::string> &command) {
+    std::fflush(nullptr);
+
+    STARTUPINFOW startup{};
+    startup.cb = sizeof startup;
+    std::wstring text = commandLine(command);
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(nullptr, text.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+        throw std::runtime_error("could not start " + command.front());
+    }
+
+    CloseHandle(process.hThread);
+    process_ = reinterpret_cast<std::intptr_t>(process.hProcess);
+}
+
+bool Child::running() {
+    return WaitForSingleObject(reinterpret_cast<HANDLE>(process_), 0) == WAIT_TIMEOUT;
+}
+
+Child::~Child() {
+    const HANDLE process = reinterpret_cast<HANDLE>(process_);
+    TerminateProcess(process, 1);
+    WaitForSingleObject(process, INFINITE);
+    CloseHandle(process);
+}
+#else
+Child::Child(const std::vector<std::string> &command) {
+    std::fflush(nullptr);
+
+    std::vector<char *> arguments;
+    for (const std::string &argument : command) {
+        arguments.push_back(const_cast<char *>(argument.c_str()));
+    }
+    arguments.push_back(nullptr);
+
+    pid_t child = 0;
+    if (posix_spawnp(&child, arguments[0], nullptr, nullptr, arguments.data(), environ) != 0) {
+        throw std::runtime_error("could not start " + command.front());
+    }
+
+    process_ = child;
+}
+
+bool Child::running() {
+    if (process_ != 0 && waitpid(static_cast<pid_t>(process_), nullptr, WNOHANG) != 0) {
+        process_ = 0;
+    }
+
+    return process_ != 0;
+}
+
+Child::~Child() {
+    if (running()) {
+        kill(static_cast<pid_t>(process_), SIGKILL);
+        waitpid(static_cast<pid_t>(process_), nullptr, 0);
+    }
+}
+#endif
 
 int runProcess(const std::vector<std::string> &command) {
     std::fflush(nullptr);

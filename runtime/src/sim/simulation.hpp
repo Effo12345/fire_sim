@@ -3,11 +3,13 @@
 #include "fire/config.hpp"
 #include "fire/plant.hpp"
 #include "fire/world.hpp"
+#include "sim/link.hpp"
 #include "sim/motor.hpp"
 #include "sim/script.hpp"
 #include "sim/sensors.hpp"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -37,6 +39,8 @@ struct Options {
     std::string out;              // Folder for trace.csv and result.json
     std::string sd = "sdcard";    // Folder standing in for /usd
     double initialize_limit = 30; // s of virtual time
+    int viewer = 0;               // Port the viewer listens on, 0 to run without one
+    std::uint64_t token = 0;      // For the viewer
 };
 
 struct Phase {
@@ -85,7 +89,17 @@ class Simulation {
         return ms_;
     }
 
+    //=== Viewer ===//
+    // Runs at the viewer's speed and until it closes
+    bool live() const {
+        return link_ != nullptr;
+    }
+    std::uint8_t lcdButtons() const {
+        return lcd_buttons_;
+    }
+
     //=== Output ===//
+    void lcd(int line, const std::string &text);
     void event(const std::string &text);
     void warnOnce(const std::string &text);
     void reportPose(double x, double y, double yaw); // Contract frame: m, rad
@@ -103,6 +117,11 @@ class Simulation {
 
     explicit Simulation(const Options &options, const fire::config::Robot &setup, const fire::config::Sim &sim);
 
+    void followViewer();
+    void takeMessages();
+    void sendState();
+    void place(const fire::Pose &pose);
+    void pace();
     void stepMotors(double dt);
     void stepSensors(const fire::PlantState &before, double dt);
     Encoder *trackingEncoder(const fire::TrackingWheel &wheel);
@@ -129,6 +148,17 @@ class Simulation {
     std::uint64_t ms_ = 0;
     std::uint64_t match_start_ = 0;
     std::uint64_t phase_start_ = 0;
+
+    std::unique_ptr<link::Connection> link_;
+    link::Run run_;
+    std::uint8_t lcd_buttons_ = 0;
+    std::optional<fire::Pose> code_pose_;
+    std::chrono::steady_clock::time_point pace_start_;
+    std::uint64_t pace_ms_ = 0;
+
+    // What the plant forgets when the viewer picks the robot up
+    std::array<double, fire::kGroups> shaft_before_{}; // rad
+    double turned_by_hand_ = 0;                        // rad
 
     std::array<int, fire::kGroups> fighting_{}; // ms
     double distance_ = 0;                       // Driven, m

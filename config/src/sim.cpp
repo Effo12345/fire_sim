@@ -31,6 +31,14 @@ void notNegative(Table &table, const std::string &key, double &value, double sca
         }
     }
 }
+
+bool isKey(const std::string &name) {
+    if (name.size() == 1) {
+        return (name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= '0' && name[0] <= '9');
+    }
+
+    return name == "Up" || name == "Down" || name == "Left" || name == "Right";
+}
 } // namespace
 
 Sim parseSim(std::string_view text, std::string_view file) {
@@ -88,6 +96,7 @@ Sim parseSim(std::string_view text, std::string_view file) {
         }
         sim.ideal = run.has("realism") ? run.choice("realism", kRealism) : false;
         positive(run, "speed", sim.speed);
+        sim.sd_card = run.has("sd_card") ? run.string("sd_card") : "";
         run.finish();
     }
 
@@ -109,6 +118,35 @@ Sim parseSim(std::string_view text, std::string_view file) {
         positive(match, "autonomous", sim.autonomous_time);
         positive(match, "driver", sim.driver_time);
         match.finish();
+    }
+
+    if (root.has("gamepad")) {
+        Table gamepad = root.table("gamepad");
+        share(gamepad, "deadband", sim.deadband, 1);
+        gamepad.finish();
+    }
+
+    if (root.has("keyboard")) {
+        Table keyboard = root.table("keyboard");
+        for (std::size_t i = 0; i < kControls.size(); ++i) {
+            const std::string control = kControls[i];
+            if (keyboard.has(control)) {
+                sim.keys[i] = keyboard.string(control);
+            }
+
+            if (!isKey(sim.keys[i])) {
+                keyboard.fail(control, "must be A to Z, 0 to 9, Up, Down, Left or Right");
+            }
+        }
+
+        for (std::size_t i = 0; i < kControls.size(); ++i) {
+            const auto same = std::find(sim.keys.begin(), sim.keys.begin() + std::ptrdiff_t(i), sim.keys[i]);
+            if (same != sim.keys.begin() + std::ptrdiff_t(i)) {
+                keyboard.fail(keyboard.has(kControls[i]) ? kControls[i] : kControls[std::size_t(same - sim.keys.begin())],
+                              "\"" + sim.keys[i] + "\" already presses another control");
+            }
+        }
+        keyboard.finish();
     }
 
     if (root.has("distance")) {

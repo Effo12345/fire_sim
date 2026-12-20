@@ -97,6 +97,11 @@ class Scheduler {
     // Charges one PROS call, and lets a task that became due take over. Every API function starts with this
     void enter();
 
+    // Tells the watchdog that the simulator itself is holding time still
+    void alive() {
+        progress_.fetch_add(1, std::memory_order_relaxed);
+    }
+
     std::uint64_t tick() const {
         return tick_;
     }

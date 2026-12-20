@@ -71,4 +71,7 @@ TEST_CASE("init's sim.toml shows the real defaults") {
     CHECK(sim.gps.position_noise == Approx(defaults.gps.position_noise).epsilon(1e-5));
     CHECK(sim.gps.heading_noise == Approx(defaults.gps.heading_noise));
     CHECK(sim.gps.period == defaults.gps.period);
+    CHECK(sim.sd_card == "sdcard");
+    CHECK(sim.keys == defaults.keys);
+    CHECK(sim.deadband == defaults.deadband);
 }

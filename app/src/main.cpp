@@ -2,6 +2,9 @@
 #include "check.hpp"
 #include "init.hpp"
 #include "process.hpp"
+#ifdef FIRE_SIM_VIEWER
+#include "viewer/viewer.hpp"
+#endif
 
 #include <fire/config.hpp>
 
@@ -24,6 +27,7 @@ constexpr const char *kUsage =
     "\n"
     "  fire_sim init [options]              Write a robot.toml and sim.toml to fill in\n"
     "  fire_sim build [options]             Compile the project and print the program's path\n"
+    "  fire_sim run [options]               Compile, run and watch\n"
     "  fire_sim run --headless [options]    Compile and run as fast as possible\n"
     "  fire_sim check [options]             Check robot.toml and print what it works out to\n"
     "  fire_sim robot-header [options]      Write include/fire_robot.hpp for fire_sysid\n"
@@ -36,12 +40,22 @@ constexpr const char *kUsage =
     "  --time SECONDS    Length of driver control, or of autonomous with --auton\n"
     "  --input FILE      Scripted controller input\n"
     "  --out DIR         Write trace.csv and result.json here\n"
+    "  --snapshot FILE   Save a picture of the viewer (.bmp) after --time seconds, without opening a window\n"
     "  --sd DIR          Folder that stands in for the SD card (default: sdcard in the project)\n"
     "  --robot FILE      Robot description (default: robot.toml in the project)\n"
     "  --watchdog SECONDS  Real time a task may run without calling PROS (default 5)\n"
     "  --checked         Stop on undefined behavior in the team's code\n"
     "  --target TRIPLE   Build for another system, such as x86_64-windows-gnu\n"
     "  --verbose         Show every compiled file\n";
+
+std::string readText(const std::filesystem::path &path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        throw std::runtime_error("can't read " + path.string());
+    }
+
+    return {std::istreambuf_iterator<char>(file), {}};
+}
 
 std::string environment(const char *name, const char *fallback) {
     const char *value = std::getenv(name);
@@ -50,8 +64,7 @@ std::string environment(const char *name, const char *fallback) {
 }
 
 void writeRobotHeader(const std::string &robot, const std::filesystem::path &project) {
-    std::ifstream in(robot, std::ios::binary);
-    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    const std::string text = readText(robot);
     const std::string header = fire::config::robotHeader(fire::config::parseRobot(text, robot), text);
 
     const std::filesystem::path path = project / "include" / "fire_robot.hpp";
@@ -83,7 +96,8 @@ int run(const std::vector<std::string> &arguments) {
     settings.zig = environment("FIRE_SIM_ZIG", "zig");
 
     std::vector<std::string> passed;
-    std::string sd, robot, sim;
+    std::string sd, robot, sim, snapshot;
+    double time = 10;
     bool headless = false;
 
     for (std::size_t i = 1; i < arguments.size(); ++i) {
@@ -114,15 +128,14 @@ int run(const std::vector<std::string> &arguments) {
             robot = value();
         } else if (name == "--sim") {
             sim = value();
+        } else if (name == "--snapshot") {
+            snapshot = value();
         } else if (name == "--time" || name == "--input" || name == "--out" || name == "--watchdog") {
             passed.insert(passed.end(), {name, value()});
+            time = name == "--time" ? std::atof(passed.back().c_str()) : time;
         } else {
             throw std::runtime_error("unknown option " + name);
         }
-    }
-
-    if (action == "run" && !headless) {
-        throw std::runtime_error("the viewer doesn't exist yet. Add --headless");
     }
 
     if (action == "run" && !settings.target.empty()) {
@@ -158,17 +171,31 @@ int run(const std::vector<std::string> &arguments) {
         return 0;
     }
 
-    std::vector<std::string> command{program, "--robot", robot, "--sd", sd.empty() ? (settings.project / "sdcard").string() : sd};
     if (sim.empty() && std::filesystem::exists(settings.project / "sim.toml")) {
         sim = (settings.project / "sim.toml").string();
     }
 
+    const fire::config::Sim run = fire::config::parseSim(sim.empty() ? "schema_version = 1" : readText(sim), sim);
+    if (sd.empty()) {
+        sd = (settings.project / (run.sd_card.empty() ? "sdcard" : run.sd_card)).string();
+    }
+
+    std::vector<std::string> command{program, "--robot", robot, "--sd", sd};
     if (!sim.empty()) {
         command.insert(command.end(), {"--sim", sim});
     }
     command.insert(command.end(), passed.begin(), passed.end());
 
-    return runProcess(command);
+    if (headless) {
+        return runProcess(command);
+    }
+
+#ifdef FIRE_SIM_VIEWER
+    return runViewer({command, fire::config::parseRobot(readText(robot), robot), run,
+                      [&] { buildProject(settings); }, snapshot, time});
+#else
+    throw std::runtime_error("this fire_sim was built without the viewer. Add --headless");
+#endif
 }
 } // namespace
 

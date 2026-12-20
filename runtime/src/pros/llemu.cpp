@@ -33,10 +33,43 @@ bool show(std::int16_t line, const std::string &text) {
     std::string &shown = (*lines)[static_cast<std::size_t>(line)];
     if (shown != text) {
         shown = text;
-        fire_sim::Simulation::get().event("lcd line " + std::to_string(line) + ": " + text);
+        fire_sim::Simulation::get().lcd(line, text);
     }
 
     return true;
+}
+
+//=== Buttons ===//
+constexpr std::uint8_t kButtonBits[] = {4, 2, 1}; // LCD_BTN_LEFT, CENTER, RIGHT
+void (*callbacks[3])() = {};
+
+// Presses come from the viewer. A task calls the team's functions, since they may use PROS
+void watchButtons(void *) {
+    std::uint8_t before = 0;
+
+    for (;;) {
+        fire_sim::Scheduler::get().delay(10);
+        const std::uint8_t now = fire_sim::Simulation::get().lcdButtons();
+
+        for (std::size_t i = 0; i < 3; ++i) {
+            if ((now & ~before & kButtonBits[i]) && callbacks[i]) {
+                callbacks[i]();
+            }
+        }
+
+        before = now;
+    }
+}
+
+void onPress(std::size_t button, void (*callback)()) {
+    static bool watching = false;
+    callbacks[button] = callback;
+
+    // Without a viewer nobody can press them
+    if (!watching && fire_sim::Simulation::get().live()) {
+        watching = true;
+        fire_sim::Scheduler::get().create(watchButtons, nullptr, 8, "fire_sim LCD buttons");
+    }
 }
 } // namespace
 
@@ -88,14 +121,21 @@ bool clear_line(std::int16_t line) {
     return show(line, "");
 }
 
-// The viewer will press these buttons. Until then nobody can, so there is nothing to call back
-void register_btn0_cb(void (*)()) {}
-void register_btn1_cb(void (*)()) {}
-void register_btn2_cb(void (*)()) {}
+void register_btn0_cb(void (*callback)()) {
+    onPress(0, callback);
+}
+
+void register_btn1_cb(void (*callback)()) {
+    onPress(1, callback);
+}
+
+void register_btn2_cb(void (*callback)()) {
+    onPress(2, callback);
+}
 
 std::uint8_t read_buttons() {
     fire_sim::Scheduler::get().enter();
 
-    return 0;
+    return fire_sim::Simulation::get().lcdButtons();
 }
 } // namespace pros::lcd

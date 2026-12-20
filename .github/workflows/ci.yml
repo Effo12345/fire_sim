@@ -31,7 +31,12 @@ jobs:
           "$PYTHON" tools/fetch.py doctest .cache/doctest
           "$PYTHON" tools/fetch.py googletest .cache/googletest
           "$PYTHON" tools/fetch.py tomlplusplus .cache/tomlplusplus
-          "$PYTHON" tools/fetch.py 7316X_2022 .cache/7316X_2022
+          for NAME in glfw imgui implot 7316X_2022; do
+            "$PYTHON" tools/fetch.py $NAME .cache/$NAME
+          done
+      - name: Install the headers the viewer needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xorg-dev libgl-dev
       - name: Check what fire_sim needs from Zig
         run: |
           PYTHON=$(command -v python3 || command -v python)

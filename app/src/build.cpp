@@ -402,7 +402,7 @@ fs::path buildProject(const BuildSettings &settings) {
     arguments.push_back(text(library));
     arguments.insert(arguments.end(), {"-o", text(program)});
     if (windows) {
-        arguments.push_back("-lshell32");
+        arguments.insert(arguments.end(), {"-lshell32", "-lws2_32"});
     }
 
     std::vector<std::string> link{settings.zig, "c++"};

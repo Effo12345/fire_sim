@@ -49,5 +49,7 @@ TEST_CASE("sim.toml mistakes name the line") {
     CHECK(errorOf("[start]\nposition = [80, 0]\n").find("outside the field") != std::string::npos);
     CHECK(errorOf("[run]\nsped = 2\n").find("not a known key") != std::string::npos);
     CHECK(errorOf("[run]\nspeed = 0\n").find("above zero") != std::string::npos);
+    CHECK(errorOf("[keyboard]\nx = \"Q\"\n").find("already presses another control") != std::string::npos);
+    CHECK(errorOf("[keyboard]\nx = \"F13\"\n").starts_with("sim.toml:3: keyboard.x: must be"));
     CHECK(errorOf("[distance]\nfixed_share = 2\n").find("between 0 and 1") != std::string::npos);
 }

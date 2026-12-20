@@ -48,6 +48,21 @@ add_test(NAME symbols
   COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tools/check_symbols.py ${ZIG} ${PROS_TEMPLATE}/include
           ${CMAKE_CURRENT_BINARY_DIR}/programs/template/.fire_sim/native)
 
+# Steers the template's program the way the viewer does
+add_executable(session_test session_test.cpp)
+target_link_libraries(session_test PRIVATE fire_sim_app)
+target_compile_definitions(session_test PRIVATE FIRE_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME session COMMAND session_test ${CMAKE_CURRENT_BINARY_DIR}/programs/template/.fire_sim/native)
+set_tests_properties(session PROPERTIES FIXTURES_REQUIRED built_template)
+
+# The mouse and keyboard, without a window
+if(FIRE_SIM_VIEWER)
+  add_executable(viewer_test viewer_test.cpp ${PROJECT_SOURCE_DIR}/app/src/viewer/flat_scene.cpp
+    ${PROJECT_SOURCE_DIR}/app/src/viewer/input.cpp)
+  target_link_libraries(viewer_test PRIVATE fire_sim_app imgui)
+  add_test(NAME viewer COMMAND viewer_test)
+endif()
+
 # The symbol check links the objects the template build left behind
 set_tests_properties(programs PROPERTIES FIXTURES_SETUP built_template)
 set_tests_properties(symbols PROPERTIES FIXTURES_REQUIRED built_template)

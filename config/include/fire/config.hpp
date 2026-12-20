@@ -2,6 +2,7 @@
 // Reads robot.toml (docs/contract/robot_toml.md) into the RobotConfig that the model, simulator and fire_sysid share.
 #include <fire/robot_config.hpp>
 
+#include <array>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -83,6 +84,12 @@ struct GpsModel {
     double period = 0.02;                        // s between readings
 };
 
+// What the viewer's keyboard can press, in this order: the sticks' directions, then the buttons as PROS numbers them
+inline constexpr std::array<const char *, 20> kControls{
+    "left_stick_up",  "left_stick_down",  "left_stick_left",  "left_stick_right",  "right_stick_up",
+    "right_stick_down", "right_stick_left", "right_stick_right", "l1", "l2", "r1", "r2", "up", "down", "left", "right",
+    "x", "b", "y", "a"};
+
 // The run, from sim.toml. Every key has a default
 struct Sim {
     bool walls = true;
@@ -100,6 +107,13 @@ struct Sim {
     bool unlisted_motors_spin = true;
 
     double autonomous_time = 15, driver_time = 105; // s
+
+    std::string sd_card; // Folder that stands in for /usd, from the project. Empty for its sdcard folder
+
+    // Viewer. Keys are A to Z, 0 to 9, Up, Down, Left or Right
+    std::array<std::string, kControls.size()> keys{"W", "S", "A", "D", "Up", "Down", "Left", "Right", "Q", "Z",
+                                                   "E", "C", "I", "K", "J",  "L",    "1",    "2",     "3", "4"};
+    double deadband = 0.05; // Of a gamepad stick's travel
 
     DistanceModel distance;
     InertialModel inertial;
