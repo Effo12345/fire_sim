@@ -127,13 +127,13 @@ class AgainstPlant : public ::testing::TestWithParam<std::size_t> {
     }
 };
 
-// A regression guard, set just under today's result. The requirement is the test below
+// The requirement in model.md, accepted by the user
 TEST_P(AgainstPlant, MostWindowsMatch) {
     EXPECT_GE(passing(), 0.98);
 }
 
-// model.md asks for every window. The misses are fast transients at 10 to 20% slip, where the shafts hold momentum that
-// this state doesn't carry. Open question for the user
+// Known to fail, kept to show the misses. Six of the eight start during a hard launch, when the shafts already turn
+// faster than the floor passes and this state can't hold that. The other two are 4 to 6 mm off, cause not found
 TEST_P(AgainstPlant, DISABLED_EveryWindowMatches) {
     EXPECT_EQ(passing(), 1);
 }
