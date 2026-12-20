@@ -27,8 +27,9 @@ struct Segment {
 
 // What the operator measured, from the log header. Zero when absent.
 struct Measurements {
-    double taped_distance = 0; // m driven in the Distance stage
-    double turn_angle = 0;     // rad turned in the Turns stage, between the two times it was squared to the wall
+    double taped_distance = 0;    // m driven in the Distance stage
+    double turn_angle = 0;        // rad turned in the Turns stage, between the two times it was squared to the wall
+    std::array<double, 2> area{}; // m, the clear floor the runs were planned for
 };
 
 struct Dataset {

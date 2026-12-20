@@ -11,7 +11,7 @@
 
 namespace fire::sysid {
 namespace {
-constexpr std::size_t kMost = 28;                      // Fitted parameters at once
+constexpr std::size_t kMost = 30;                      // Fitted parameters at once
 constexpr std::size_t kStarts = 4;                     // Per window: its Motion
 constexpr std::size_t kLocal = kStarts + kCurrentLeft; // and one offset per counting sensor
 
@@ -36,6 +36,7 @@ struct Search {
     bool plant_only;
     bool early; // Fitted with the delays, before inertia can absorb them
     Slot slot = Slot::Shared;
+    bool warm = false; // Needs runs with warm motors
 };
 
 using P = Parameters;
@@ -71,6 +72,8 @@ constexpr std::array kSearch{
     Search{&P::tire_friction, true, 0.3, 0.3, 2, true, false},
     Search{&P::tire_slip_stiffness, true, 0.5, 0.2, 6, true, false},
     Search{&P::tire_cornering_stiffness, true, 0.5, 0.2, 6, true, false},
+    Search{&P::resistance_temp_slope, true, 0.5, 0.1, 5, false, false, Slot::Shared, true},
+    Search{&P::torque_temp_slope, true, 0.5, 0.1, 5, false, false, Slot::Shared, true},
 };
 static_assert(kSearch.size() <= kMost);
 
@@ -80,9 +83,19 @@ bool needsTurning(std::size_t search) {
     return member == &P::yaw_inertia || member == &P::omni_lateral_friction || member == &P::tire_cornering_stiffness;
 }
 
+// Only changes how the sensors read a replay
+bool sensorOnly(std::size_t search) {
+    const auto &s = kSearch[search];
+    return s.slot != Slot::Shared || s.member == &P::imu_delay || s.member == &P::tracking_delay ||
+           s.member == &P::motor_sensor_delay || s.member == &P::gyro_scale;
+}
+
 // Heading change within a window, in sigmas of the gyro, below which it doesn't count as turning. Each window fits its
 // own start, so gyro noise looks like a small turn that dies out, and friction would be read from that. Assumed
 constexpr double kTurning = 20;
+
+// Warmer than this, in C, before the temperature slopes are worth fitting. Motors seem to report steps of 5 C. Assumed
+constexpr double kWarmer = 8, kTemperatureStep = 5;
 
 // Symmetric positive definite systems up to a fixed size
 template <std::size_t N> struct Normal {
@@ -165,6 +178,10 @@ struct WindowFit {
     double cost = 0;
     double squares = 0;
     int residuals = 0;
+
+    // Quick fits keep these to solve the window's start again: its factored equations, and the slopes of every residual
+    Normal<kLocal> local;
+    std::vector<std::array<double, kStarts>> slopes;
 };
 
 // Slope of a least-squares line through rows [from, to]
@@ -183,6 +200,47 @@ double slope(const std::vector<double> &t, const std::vector<double> &y, std::si
     }
 
     return tt > 0 ? ty / tt : 0;
+}
+
+// Between rows, in a straight line
+double valueAt(const std::vector<double> &t, const std::vector<double> &y, std::size_t near, double when) {
+    std::size_t k = std::clamp<std::size_t>(near, 1, t.size() - 1);
+    while (k > 1 && t[k - 1] > when) {
+        --k;
+    }
+    while (k + 1 < t.size() && t[k] < when) {
+        ++k;
+    }
+
+    return y[k - 1] + (y[k] - y[k - 1]) * (when - t[k - 1]) / (t[k] - t[k - 1]);
+}
+
+// Slope at a moment, from a parabola through the rows 50 ms either side, so steady acceleration doesn't bias it
+double rateAt(const std::vector<double> &t, const std::vector<double> &y, std::size_t near, double when) {
+    std::size_t middle = near;
+    while (middle + 1 < t.size() && std::abs(t[middle + 1] - when) < std::abs(t[middle] - when)) {
+        ++middle;
+    }
+
+    Normal<3> fit;
+    std::array<double, 3> x{};
+    const std::size_t from = middle >= 5 ? middle - 5 : 0, to = std::min(middle + 5, t.size() - 1);
+    for (std::size_t k = from; k <= to; ++k) {
+        const double u = (t[k] - when) / 0.05;
+        const std::array<double, 3> a{1, u, u * u};
+        for (std::size_t i = 0; i < 3; ++i) {
+            x[i] += a[i] * (y[k] - y[middle]);
+            for (std::size_t j = 0; j < 3; ++j) {
+                fit.at(i, j) += a[i] * a[j];
+            }
+        }
+    }
+    if (!fit.factor()) {
+        return 0;
+    }
+    fit.solve(x);
+
+    return x[1] / 0.05;
 }
 
 // Velocities near a row from the tracking wheels and gyro, with the gyro's bias taken out
@@ -218,7 +276,8 @@ bool coasts(const Dataset &d, const Window &w) {
 std::vector<Window> windowsOf(const Dataset &d, double length, Engine engine, bool holdout) {
     std::vector<Window> out;
     for (const auto &s : d.segments) {
-        const bool used = holdout ? s.stage == Stage::Holdout : s.stage >= Stage::Ramps && s.stage <= Stage::Arcs;
+        const bool used = holdout ? s.stage == Stage::Holdout
+                                  : (s.stage >= Stage::Ramps && s.stage <= Stage::Arcs) || s.stage == Stage::Warm;
         if (!used) {
             continue;
         }
@@ -258,7 +317,7 @@ const Segment *find(const Dataset &d, Stage stage) {
 class Fitter {
   public:
     Fitter(const Dataset &data, const RobotConfig &prior, const FitOptions &options)
-        : data_(data), options_(options), prior_(prior), config_(prior) {}
+        : data_(data), options_(options), prior_(unfitted(data, prior)), config_(prior_) {}
 
     FitResult run() {
         result_.parameters.clear();
@@ -286,6 +345,9 @@ class Fitter {
             if (kSearch[i].plant_only && options_.engine != Engine::Plant) {
                 continue;
             }
+            if (kSearch[i].warm && warmer_ < kWarmer) {
+                continue;
+            }
             all.push_back(i);
             if (kSearch[i].early) {
                 early.push_back(i);
@@ -294,6 +356,7 @@ class Fitter {
 
         solve(early, true);
         joint(all);
+        result_.area = data_.measured.area;
         result_.holdout = scoreHoldout(data_, config_, options_);
         result_.config = config_;
 
@@ -301,6 +364,15 @@ class Fitter {
     }
 
   private:
+    // An earlier run's values are a good start, but its error bars say nothing about this recording
+    static RobotConfig unfitted(const Dataset &data, RobotConfig config) {
+        for (std::size_t i = 0; i < kSearch.size(); ++i) {
+            searched(config, data, i).status = ParameterStatus::Prior;
+        }
+
+        return config;
+    }
+
     Parameter &value(std::size_t search) {
         return searched(config_, data_, search);
     }
@@ -334,6 +406,15 @@ class Fitter {
         }
         result_.temperature = n > 0 ? temperature / n : prior_.motor_settings.reference_temperature;
         config_.motor_settings.reference_temperature = static_cast<float>(result_.temperature);
+
+        double warm = 0, rows = 0;
+        for (const auto &s : data_.segments) {
+            for (std::size_t k = s.begin; k < s.end && s.stage == Stage::Warm; ++k) {
+                warm += data_.temperature[k];
+                ++rows;
+            }
+        }
+        warmer_ = n > 0 && rows > 0 ? warm / rows - result_.temperature : 0;
     }
 
     // Values that tape, wall and standing still give without a model
@@ -532,8 +613,14 @@ class Fitter {
 
     // Residuals of a window with its sensor offsets still free, in sigmas
     void residuals(const RobotConfig &config, std::size_t w, const Motion &start, std::vector<Row> &out) const {
+        Path path;
+        replay(data_, config, options_.engine, windows_[w], start, path);
+        compare(config, w, path, out);
+    }
+
+    void compare(const RobotConfig &config, std::size_t w, const Path &path, std::vector<Row> &out) const {
         const auto &window = windows_[w];
-        simulate(data_, config, options_.engine, window, start, out);
+        sense(data_, config, window, path, out);
 
         const auto sigma = sigmas();
         for (std::size_t i = 0; i < out.size(); ++i) {
@@ -629,10 +716,23 @@ class Fitter {
         std::array<std::vector<Row>, kMost> lowered_rows;
 
         const Motion &start = starts_[w];
-        residuals(config_, w, start, base);
+        Path path;
+        replay(data_, config_, options_.engine, windows_[w], start, path);
+        compare(config_, w, path, base);
+
+        std::array<bool, kMost> one_sided{};
         for (std::size_t j = 0; j < n; ++j) {
+            if (sensorOnly(active[j])) {
+                compare(bumped[2 * j], w, path, moved_rows[j]);
+                compare(bumped[2 * j + 1], w, path, lowered_rows[j]);
+                continue;
+            }
+
             residuals(bumped[2 * j], w, start, moved_rows[j]);
-            residuals(bumped[2 * j + 1], w, start, lowered_rows[j]);
+            one_sided[j] = quick_;
+            if (!one_sided[j]) {
+                residuals(bumped[2 * j + 1], w, start, lowered_rows[j]);
+            }
         }
 
         for (std::size_t j = 0; j < kStarts; ++j) {
@@ -644,7 +744,7 @@ class Fitter {
         // The steps actually taken, after rounding to float
         std::array<double, kMost> width{};
         for (std::size_t j = 0; j < n; ++j) {
-            width[j] = moved(active[j], bumped[2 * j]) - moved(active[j], bumped[2 * j + 1]);
+            width[j] = moved(active[j], bumped[2 * j]) - (one_sided[j] ? 0 : moved(active[j], bumped[2 * j + 1]));
         }
 
         // Derivatives of the residuals, taken before the offsets change `base`
@@ -652,7 +752,8 @@ class Fitter {
             for (std::size_t c = 0; c < kOutputs; ++c) {
                 for (std::size_t j = 0; j < n; ++j) {
                     const bool silent = needsTurning(active[j]) && !turning_[w];
-                    moved_rows[j][i][c] = silent ? 0 : (moved_rows[j][i][c] - lowered_rows[j][i][c]) / width[j];
+                    const double low = one_sided[j] ? base[i][c] : lowered_rows[j][i][c];
+                    moved_rows[j][i][c] = silent ? 0 : (moved_rows[j][i][c] - low) / width[j];
                 }
                 for (std::size_t j = 0; j < kStarts; ++j) {
                     auto &slope = moved_rows[kMost + j][i][c];
@@ -704,6 +805,18 @@ class Fitter {
         if (!local.factor()) {
             return;
         }
+        if (quick_) {
+            out.local = local;
+            out.slopes.resize(base.size() * kOutputs);
+            for (std::size_t i = 0; i < base.size(); ++i) {
+                for (std::size_t c = 0; c < kOutputs; ++c) {
+                    for (std::size_t j = 0; j < kStarts; ++j) {
+                        out.slopes[i * kOutputs + c][j] = moved_rows[kMost + j][i][c];
+                    }
+                }
+            }
+        }
+
         auto best = local.g;
         local.solve(best);
         out.start = start;
@@ -750,13 +863,28 @@ class Fitter {
         return kSearch[i].ratio ? std::log(v / centerOf(i)) : v - centerOf(i);
     }
 
+    // Reports progress. False once the fit should end
+    bool proceed() {
+        constexpr double expected = 30; // Iterations a fit usually takes
+        if (result_.complete && options_.progress) {
+            result_.complete = options_.progress(std::min(1.0, result_.iterations / expected));
+        }
+
+        return result_.complete;
+    }
+
     // Levenberg-Marquardt over the active parameters. Leaves their covariance in covariance_
     void solve(const std::vector<std::size_t> &active, bool rough = false) {
         const std::size_t n = active.size();
         std::vector<WindowFit> parts(windows_.size());
         double damping = 1e-3;
+        quick_ = options_.quick;
 
         for (int iteration = 0; iteration < options_.max_iterations; ++iteration) {
+            // The first pass always runs, since the uncertainties come from it
+            if (iteration > 0 && !proceed()) {
+                break;
+            }
             ++result_.iterations;
             std::vector<RobotConfig> bumped;
             for (const auto i : active) {
@@ -809,7 +937,7 @@ class Fitter {
                 for (std::size_t a = 0; a < n; ++a) {
                     gain += 0.5 * x[a] * total.g[a];
                 }
-                if (gain < (rough ? 1e-3 * cost : 0.005)) {
+                if (gain < (rough ? 1e-3 * cost : quick_ ? 0.05 : 0.005)) {
                     break;
                 }
 
@@ -828,7 +956,10 @@ class Fitter {
                 // The windows' own unknowns follow at the trial point
                 std::vector<double> costs(windows_.size());
                 std::vector<Motion> starts(windows_.size());
-                each(windows_.size(), [&](int w) { costs[w] = follow(trial, w, parts[w].start, starts[w]); });
+                each(windows_.size(), [&](int w) {
+                    costs[w] = quick_ ? followQuick(trial, w, parts[w], starts[w])
+                                      : follow(trial, w, parts[w].start, starts[w]);
+                });
                 double next = priorCost(active, trial);
                 for (const double c : costs) {
                     next += c;
@@ -847,9 +978,17 @@ class Fitter {
                 }
             }
 
-            if (done) {
+            if (!done) {
+                continue;
+            }
+            if (!quick_ || rough) {
                 break;
             }
+
+            // Quick steps can be refused for their own errors, so only the careful method may call it finished
+            unstick(parts);
+            quick_ = false;
+            damping = 1e-3;
         }
     }
 
@@ -884,12 +1023,79 @@ class Fitter {
         return cost;
     }
 
+    // The same from slopes at the last parameters, so each pass costs one replay instead of six
+    double followQuick(const RobotConfig &trial, std::size_t w, const WindowFit &part, Motion &best) const {
+        std::vector<Row> rows, next_rows;
+        best = part.start;
+        residuals(trial, w, best, rows);
+        double cost = settle(rows) + startCost(w, best);
+
+        for (int pass = 0; pass < 3 && !part.slopes.empty(); ++pass) {
+            Normal<kLocal> evidence;
+            addStart(w, best, evidence);
+            auto x = evidence.g;
+            for (std::size_t i = kSkip; i < rows.size(); ++i) {
+                for (std::size_t c = 0; c < kOutputs; ++c) {
+                    double weight;
+                    costOf(rows[i][c], &weight);
+                    for (std::size_t j = 0; j < kStarts; ++j) {
+                        x[j] -= weight * part.slopes[i * kOutputs + c][j] * rows[i][c];
+                    }
+                }
+            }
+
+            const auto pull = x;
+            auto local = part.local;
+            local.solve(x);
+
+            Motion m = best;
+            double gain = 0;
+            for (std::size_t j = 0; j < kStarts; ++j) {
+                m.*kStart[j] += x[j];
+                gain += 0.5 * x[j] * pull[j];
+            }
+            if (gain < 1e-3) {
+                break;
+            }
+
+            residuals(trial, w, m, next_rows);
+            const double next = settle(next_rows) + startCost(w, m);
+            if (next >= cost) {
+                break;
+            }
+            best = m;
+            cost = next;
+            rows.swap(next_rows);
+        }
+
+        // Worse than noise explains, and than before the step: the old slopes no longer fit
+        const double expected = 0.5 * double((rows.size() - kSkip) * kOutputs);
+        if (cost > std::max(1.5 * expected, part.cost)) {
+            cost = solveStart(trial, w, best, cost, 1);
+        }
+
+        return cost;
+    }
+
+    // Solves every window's start properly, since quick steps can leave some stuck where they bias the fit
+    void unstick(const std::vector<WindowFit> &parts) {
+        std::vector<double> gains(windows_.size());
+        std::vector<Motion> starts(windows_.size());
+        each(windows_.size(), [&](int w) { gains[w] = parts[w].cost - follow(config_, w, parts[w].start, starts[w]); });
+
+        for (std::size_t w = 0; w < windows_.size(); ++w) {
+            if (gains[w] > 0) {
+                starts_[w] = starts[w];
+            }
+        }
+    }
+
     // Gauss-Newton on a window's start. Returns its cost there
-    double solveStart(const RobotConfig &trial, std::size_t w, Motion &best, double cost) const {
+    double solveStart(const RobotConfig &trial, std::size_t w, Motion &best, double cost, int passes = 8) const {
         std::vector<Row> base, next_rows;
         std::array<std::vector<Row>, kStarts> bumped;
 
-        for (int pass = 0; pass < 8; ++pass) {
+        for (int pass = 0; pass < passes; ++pass) {
             residuals(trial, w, best, base);
             for (std::size_t j = 0; j < kStarts; ++j) {
                 Motion m = best;
@@ -1009,6 +1215,10 @@ class Fitter {
         for (std::size_t a = 0; a < active.size(); ++a) {
             auto &p = value(active[a]);
             p.se = static_cast<float>(kSearch[active[a]].ratio ? se[a] * p.value : se[a]);
+            if (kSearch[active[a]].warm) {
+                // Both temperatures are rounded, which no amount of driving averages out
+                p.se = static_cast<float>(std::hypot(p.se, p.value * kTemperatureStep / std::sqrt(6.0) / warmer_));
+            }
             p.status = ParameterStatus::Identified;
         }
 
@@ -1017,6 +1227,10 @@ class Fitter {
                 if (index == i) {
                     return reason;
                 }
+            }
+
+            if (kSearch[i].warm && warmer_ < kWarmer) {
+                return std::string(warmer_ == 0 ? "no warm repeat" : "the motors barely warmed up");
             }
 
             return std::string(kSearch[i].plant_only && options_.engine != Engine::Plant ? "needs the PC fit" : "");
@@ -1046,10 +1260,6 @@ class Fitter {
 
                 report(info.name, value(i), priorOf(i), why(i));
             }
-            if (info.fitted_by == FittedBy::WarmRepeat) {
-                report(info.name, config_.parameters.*info.member, (prior_.parameters.*info.member).value,
-                       "no warm repeat");
-            }
         }
     }
 
@@ -1060,7 +1270,9 @@ class Fitter {
     RobotConfig direct_; // After direct(), before any fit
     FitResult result_;
 
-    double bias_ = 0; // rad/s, of the gyro
+    bool quick_ = false; // Taking shortcuts now
+    double bias_ = 0;    // rad/s, of the gyro
+    double warmer_ = 0;  // C, the warm repeat above the other runs
     std::vector<Window> windows_;
     std::vector<char> turning_;             // Per window
     std::vector<Motion> starts_, measured_; // Per window: fitted, and from the sensors
@@ -1090,36 +1302,50 @@ Holdout scoreHoldout(const Dataset &d, const RobotConfig &config, const FitOptio
     const double sc = std::cos(s.direction), ss = std::sin(s.direction);
     const double det = fc * ss - fs * sc;
 
+    // Each sensor is read as late as it lags, between rows, so the reading matches the moment it is compared with
+    const double rolled_late = config.parameters.tracking_delay.value, turned_late = config.parameters.imu_delay.value;
+
     Holdout out;
     std::vector<Row> rows;
     std::vector<std::array<double, 3>> path;
     for (const auto &w : windowsOf(d, 1.0, options.engine, true)) {
-        // Sensors lag, so the pose they gave `lag` rows later is the one to compare with
-        const double delay = config.parameters.tracking_delay.value;
-        const double period = (d.t[w.end] - d.t[w.begin]) / double(w.end - w.begin);
-        const auto lag = static_cast<std::size_t>(std::lround(delay / period));
-        if (w.end + lag + 8 >= d.t.size()) {
+        if (w.end + 12 >= d.t.size()) {
             continue;
         }
 
-        const auto start = measuredMotion(d, config, w.begin + lag, bias);
+        const double scale = config.parameters.gyro_scale.value;
+        const auto along = [&](double a, double b) { return (a * ss - b * fs) / det; };
+        const auto across = [&](double a, double b) { return (b * fc - a * sc) / det; };
+
+        Motion start;
+        start.w = (rateAt(d.t, d.gyro, w.begin, d.t[w.begin] + turned_late) - bias) / scale;
+        const double a0 =
+            rateAt(d.t, d.tracking[d.forward], w.begin, d.t[w.begin] + rolled_late) * 0.5 * f.diameter.value -
+            f.offset.value * start.w;
+        const double b0 =
+            rateAt(d.t, d.tracking[d.sideways], w.begin, d.t[w.begin] + rolled_late) * 0.5 * s.diameter.value -
+            s.offset.value * start.w;
+        start.v = along(a0, b0);
+        start.vy = across(a0, b0);
         simulate(d, config, options.engine, w, start, rows, &path);
 
         double x = 0, y = 0, yaw = 0, driven = 0;
-        for (std::size_t k = w.begin + lag; k < w.end + lag; ++k) {
-            const double turn =
-                (d.gyro[k + 1] - d.gyro[k] - bias * (d.t[k + 1] - d.t[k])) / config.parameters.gyro_scale.value;
-            const double a = (d.tracking[d.forward][k + 1] - d.tracking[d.forward][k]) * 0.5 * f.diameter.value -
-                             f.offset.value * turn;
-            const double b = (d.tracking[d.sideways][k + 1] - d.tracking[d.sideways][k]) * 0.5 * s.diameter.value -
-                             s.offset.value * turn;
-            const double along = (a * ss - b * fs) / det, across = (b * fc - a * sc) / det;
+        for (std::size_t k = w.begin; k < w.end; ++k) {
+            const double from = d.t[k], to = d.t[k + 1];
+            const auto change = [&](const std::vector<double> &v, double late) {
+                return valueAt(d.t, v, k + 1, to + late) - valueAt(d.t, v, k, from + late);
+            };
+            const double turn = (change(d.gyro, turned_late) - bias * (to - from)) / scale;
+            const double a =
+                change(d.tracking[d.forward], rolled_late) * 0.5 * f.diameter.value - f.offset.value * turn;
+            const double b =
+                change(d.tracking[d.sideways], rolled_late) * 0.5 * s.diameter.value - s.offset.value * turn;
 
             const double middle = yaw + 0.5 * turn;
-            x += std::cos(middle) * along - std::sin(middle) * across;
-            y += std::sin(middle) * along + std::cos(middle) * across;
+            x += std::cos(middle) * along(a, b) - std::sin(middle) * across(a, b);
+            y += std::sin(middle) * along(a, b) + std::cos(middle) * across(a, b);
             yaw += turn;
-            driven += std::hypot(along, across);
+            driven += std::hypot(along(a, b), across(a, b));
         }
 
         const auto &end = path.back();

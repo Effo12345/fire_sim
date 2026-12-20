@@ -58,8 +58,10 @@ template <class T> class PredictionModel {
     // Motor temperature in C, and the battery's no-load voltage.
     PredictionModel(const RobotConfig &config, double temperature, double battery_voltage);
 
-    PredictionState<T> step(const PredictionState<T> &s, T left, T right, T dt) const {
-        return advance<T>(s, left, right, dt);
+    // `now`, if given, gets what sides() returns at `s`, which the step works out anyway
+    PredictionState<T> step(const PredictionState<T> &s, T left, T right, T dt,
+                            std::array<SideLoad<T>, kGroups> *now = nullptr) const {
+        return advance<T>(s, left, right, dt, now);
     }
 
     void linearize(const PredictionState<T> &s, T left, T right, T dt, Jacobians<T> &out) const;
@@ -121,7 +123,8 @@ template <class T> class PredictionModel {
     Forces<S> forces(const Vector<S, 3> &u, const Vector<S, kGroups> &volts, const T &dt,
                      std::array<SideLoad<S>, kGroups> *out = nullptr) const;
     template <class S>
-    PredictionState<S> advance(const PredictionState<S> &s, const S &left, const S &right, const T &dt) const;
+    PredictionState<S> advance(const PredictionState<S> &s, const S &left, const S &right, const T &dt,
+                               std::array<SideLoad<S>, kGroups> *now = nullptr) const;
 
     std::array<Side, kGroups> sides_{};
     std::array<Wheel, kMaxDriveWheels> wheels_{};
@@ -472,13 +475,13 @@ PredictionModel<T>::forces(const Vector<S, 3> &u, const Vector<S, kGroups> &volt
 // follow by the trapezoid rule.
 template <class T>
 template <class S>
-PredictionState<S> PredictionModel<T>::advance(const PredictionState<S> &s, const S &left, const S &right,
-                                               const T &dt) const {
+PredictionState<S> PredictionModel<T>::advance(const PredictionState<S> &s, const S &left, const S &right, const T &dt,
+                                               std::array<SideLoad<S>, kGroups> *now) const {
     using std::cos, std::sin;
     const T one = T(1);
 
     const Vector<S, 3> u{s.v, s.w, s.vy};
-    const auto first = forces<S>(u, {left, right}, dt);
+    const auto first = forces<S>(u, {left, right}, dt, now);
 
     // L D L^T factors of mass + gamma dt slope, which is positive definite
     const T reach = T(1.7071067811865475) * dt; // gamma = 1 + 1/sqrt(2)

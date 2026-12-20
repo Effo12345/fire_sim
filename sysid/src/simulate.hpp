@@ -23,10 +23,38 @@ struct Motion {
 
 using Row = std::array<double, kOutputs>;
 
+// What the robot did, before any sensor saw it. Totals since the window began, and their rates
+enum Motions : std::size_t {
+    kAlong,
+    kAcross,
+    kTurned,
+    kAngle,
+    kLeftTurned,
+    kRightTurned,
+    kLeftAmps,
+    kRightAmps,
+    kMotions
+};
+
+struct Sample {
+    double t = 0;
+    std::array<double, kMotions> value{}, rate{};
+};
+using Path = std::vector<Sample>;
+
 // Commanded volts of one side, averaged over [from, to], which may lie before the window. NaN: coasting
 double commanded(const Dataset &data, std::size_t side, std::size_t near, double from, double to);
 
-// Outputs at each row of the window, as the sensors would report them. `pose`, if given, gets the true path.
+// Drives a window. `pose`, if given, gets the true path.
+void replay(const Dataset &data, const RobotConfig &config, Engine engine, const Window &window, const Motion &start,
+            Path &out, std::vector<std::array<double, 3>> *pose = nullptr);
+
+// Reads a replay through the robot's sensors. Only their delays, scales, diameters and offsets matter here, so changing
+// those needs no new replay
+void sense(const Dataset &data, const RobotConfig &config, const Window &window, const Path &path,
+           std::vector<Row> &out);
+
+// Both: outputs at each row of the window, as the sensors would report them
 void simulate(const Dataset &data, const RobotConfig &config, Engine engine, const Window &window, const Motion &start,
               std::vector<Row> &out, std::vector<std::array<double, 3>> *pose = nullptr);
 
