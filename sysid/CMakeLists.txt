@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.20)
+project(fire_sysid LANGUAGES CXX)
+
+if(NOT TARGET fire_model)
+  add_subdirectory(../model ${CMAKE_BINARY_DIR}/model)
+endif()
+if(NOT TARGET fire_log)
+  add_subdirectory(../log ${CMAKE_BINARY_DIR}/log)
+endif()
+
+add_library(fire_sysid STATIC src/dataset.cpp src/simulate.cpp src/fit.cpp src/report.cpp)
+target_include_directories(fire_sysid PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(fire_sysid PUBLIC fire_model fire_log)
+target_compile_options(fire_sysid PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+option(FIRE_SYSID_TESTS "Build the sysid tests (needs GoogleTest)" ${PROJECT_IS_TOP_LEVEL})
+if(FIRE_SYSID_TESTS)
+  enable_testing()
+  find_package(GTest REQUIRED)
+  include(GoogleTest)
+
+  add_executable(fire_sysid_tests tests/level1_test.cpp tests/harness.cpp)
+  target_link_libraries(fire_sysid_tests PRIVATE fire_sysid GTest::gtest_main)
+  gtest_discover_tests(fire_sysid_tests)
+endif()

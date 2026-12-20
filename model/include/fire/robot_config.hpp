@@ -189,11 +189,20 @@ struct MotorSettings {
 
     // Assumed: VEX publishes the current levels (50, 25, 12.5, 0%) but not their temperatures, C
     std::array<float, 4> derating_temperature{55, 60, 65, 70};
+
+    // Assumed: how sharply the firmware's limits bite, as a fraction of the limit. Zero would be a hard corner
+    float speed_limit_width = 0.02f;
+    float current_limit_width = 0.05f;
 };
 
 struct SmoothingSettings {
     float slip_speed = 0.005f;   // m/s, v_eps: floor of the slip denominators. From amr_sim
     float friction_speed = 0.5f; // rad/s at the group shaft, w_eps: width of the dry friction tanh. Assumed
+
+    // Prediction model only, assumed: rounding of limits that the plant keeps sharp
+    float voltage = 0.1f;         // V, the supply limit
+    float load = 1.0f;            // N, a wheel lifting off
+    float friction_limit = 0.02f; // Fraction of the friction ellipse
 };
 
 //================================= Robot ==================================//
