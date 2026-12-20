@@ -46,6 +46,7 @@ template <class T> struct SideLoad {
     T shaft_speed{}; // rad/s
     T force{};       // N, before shaft inertia
     T supply{};      // V, after sag
+    T current{};     // A per motor, averaged over the side by torque
 };
 
 template <class T> class PredictionModel {
@@ -86,7 +87,8 @@ template <class T> class PredictionModel {
         T radius{}, inverse_radius{}; // Wheel travel per rad of the shaft
         T y{};                        // Load-weighted
         T friction{}, viscous{};
-        T folded_mass{}; // Shaft inertia as mass at the floor, kg
+        T force_per_amp{}; // N at the floor with 1 A in every motor
+        T folded_mass{};   // Shaft inertia as mass at the floor, kg
     };
 
     struct Wheel {
@@ -250,6 +252,7 @@ PredictionModel<T>::PredictionModel(const RobotConfig &config, double temperatur
             side.motors[match].constants.current_limit *= T(deratingLevel(config.motor_settings, temperature));
         }
         side.motors[match].count += T(1);
+        side.force_per_amp += side.motors[match].constants.torque * side.inverse_radius;
     }
 
     mass_ = T(m);
@@ -458,7 +461,7 @@ PredictionModel<T>::forces(const Vector<S, 3> &u, const Vector<S, kGroups> &volt
         total.ww += (side.y * side.y) * slope;
 
         if (out != nullptr) {
-            (*out)[g] = {speed, net, supply};
+            (*out)[g] = {speed, net, supply, actual.force / S(side.force_per_amp)};
         }
     }
 
@@ -587,15 +590,10 @@ template <class T> Limits<T> PredictionModel<T>::limits(const PredictionState<T>
         limit.speed = side.motor_count > 0 ? T(1e9) : T(0);
         limit.force = friction_ * load[g];
 
-        // Current that reaches the traction limit, ignoring what the shafts' inertia takes
-        T per_amp = 0;
-        for (int i = 0; i < side.motor_count; ++i) {
-            per_amp += side.motors[i].count * side.motors[i].constants.torque * side.inverse_radius;
-        }
-
         for (int i = 0; i < side.motor_count; ++i) {
             const auto &m = side.motors[i].constants;
-            const T drop = std::min(m.current_limit, limit.force / per_amp) / m.conductance;
+            // Traction ignores what the shafts' inertia takes, so it errs low
+            const T drop = std::min(m.current_limit, limit.force / side.force_per_amp) / m.conductance;
             limit.voltage_min = std::max(limit.voltage_min, m.back_emf * speed - drop);
             limit.voltage_max = std::min(limit.voltage_max, m.back_emf * speed + drop);
             limit.speed = std::min(limit.speed, m.speed_limit * side.radius);
