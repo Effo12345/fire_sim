@@ -79,7 +79,7 @@ TEST(Plant, MatchesIdealDifferentialDriveWithoutSlip) {
     auto c = makeRobot();
     c.parameters.tire_slip_stiffness = {700};
     c.parameters.omni_lateral_friction = {1e-6f};
-    c.rolling_resistance = 0;
+    c.parameters.rolling_resistance.value = 0;
 
     const double radius = c.wheels[0].radius, track = c.wheels[0].y - c.wheels[3].y;
     for (const auto &[left, right] : {std::pair{6.0, 6.0}, {7.0, 5.0}, {-4.0, 4.0}}) {

@@ -18,7 +18,7 @@ std::string number(double value, int digits) {
 }
 
 Feedforward feedforward(const RobotConfig &config, bool turning) {
-    const PredictionModel<double> model(config, config.motor_settings.reference_temperature, 12.8);
+    const PredictionModel<double> model(config, config.motor_settings.reference_temperature, config.nominal_battery);
     constexpr double dt = 0.01;
 
     const auto accel = [&](double speed, double volts) {

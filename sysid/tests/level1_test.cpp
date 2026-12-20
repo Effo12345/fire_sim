@@ -234,7 +234,8 @@ TEST(Report, FeedforwardDrivesTheModel) {
     for (const bool turning : {false, true}) {
         const auto config = robot(false, Engine::Prediction);
         const auto f = turning ? sysid::angularFeedforward(config) : sysid::linearFeedforward(config);
-        const PredictionModel<double> model(config, config.motor_settings.reference_temperature, 12.8);
+        const PredictionModel<double> model(config, config.motor_settings.reference_temperature,
+                                            config.nominal_battery);
         const double top = 11 / f.v;
         std::printf("  %s kS %.3f kV %.3f kA %.3f\n", turning ? "angular" : "linear", f.s, f.v, f.a);
         EXPECT_GT(f.s, 0);

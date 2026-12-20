@@ -14,7 +14,6 @@ namespace {
 using Vec5 = Vector<double, 5>;
 using Dual5 = Dual<double, 5>;
 
-constexpr double kMaxVoltage = 12;
 constexpr double kGamma = 1.7071067811865475; // 1 + 1/sqrt(2)
 
 // Error weights per velocity: m/s for the body, rad/s for yaw and the shafts
@@ -53,6 +52,7 @@ template <class T> struct Plant::Forces {
 
 Plant::Plant(const RobotConfig &config, const PlantSettings &settings) : config_(config), settings_(settings) {
     const auto &p = config_.parameters;
+    open_circuit_ = config_.nominal_battery;
 
     friction_ = {p.friction_torque_left.value, p.friction_torque_right.value};
     viscous_ = {p.viscous_friction_left.value, p.viscous_friction_right.value};
@@ -110,7 +110,7 @@ void Plant::setBatteryVoltage(double open_circuit) {
 // Static weight plus transfer from the center of mass's acceleration, on a plane across the wheels
 void Plant::updateLoads() {
     const auto &p = config_.parameters;
-    const double m = p.mass.value, g = settings_.gravity, height = p.com_height.value;
+    const double m = p.mass.value, g = config_.gravity, height = p.com_height.value;
     const Vector<double, 3> target{m * g, m * (g * p.com_x.value - com_ax_ * height),
                                    m * (g * p.com_y.value - com_ay_ * height)};
 
@@ -166,7 +166,7 @@ template <class T> T Plant::current(const Drive &drive, const T &speed) const {
             return T(0);
         }
 
-        const double available = std::min(kMaxVoltage, std::max(0.0, supply_));
+        const double available = std::min(double(config_.motor_settings.max_voltage), std::max(0.0, supply_));
         const double volts =
             input.mode == MotorInput::Mode::Brake ? 0 : std::clamp(input.voltage, -available, available);
 
@@ -236,7 +236,7 @@ template <class T> Vector<T, 5> Plant::accel(const Vector<T, 5> &u, Forces<T> *o
 
         const T drive = T(mu * load_[i]) * along;
         const T lateral = T(mu_y * load_[i]) * across;
-        const T forward = drive - T(config_.rolling_resistance * load_[i]) * tanh(cvx / T(slip_speed));
+        const T forward = drive - T(config_.parameters.rolling_resistance.value * load_[i]) * tanh(cvx / T(slip_speed));
 
         fx += forward;
         fy += lateral;
@@ -368,7 +368,8 @@ void Plant::substep(double h, int depth) {
     const auto &p = config_.parameters;
     const double ax = state_.ax - state_.yaw_accel * p.com_y.value - w * w * p.com_x.value;
     const double ay = state_.ay + state_.yaw_accel * p.com_x.value - w * w * p.com_y.value;
-    const double filter = settings_.load_filter_time > 0 ? -std::expm1(-h / settings_.load_filter_time) : 1.0;
+    const double lag = config_.load_filter_time;
+    const double filter = lag > 0 ? -std::expm1(-h / lag) : 1.0;
     com_ax_ += filter * (ax - com_ax_);
     com_ay_ += filter * (ay - com_ay_);
     updateLoads();
