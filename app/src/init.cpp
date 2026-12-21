@@ -191,7 +191,7 @@ schema_version = 1
 # unlisted_motors = "free"   # motors that robot.toml doesn't list spin freely, or are missing
 
 [power]
-# battery_voltage = 12.8
+# battery_voltage = 12.8     # V with no load. Default: nominal_battery in robot.toml [model]
 # motor_temperature = 25.0   # C, at the start
 
 [match]

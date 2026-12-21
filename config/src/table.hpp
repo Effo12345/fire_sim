@@ -141,6 +141,19 @@ class Table {
         return values;
     }
 
+    std::vector<double> numbers(const std::string &key, std::size_t count) {
+        std::vector<double> values;
+        for (const toml::node &node : array(key)) {
+            values.push_back(toNumber(key, node));
+        }
+
+        if (values.size() != count) {
+            fail(key, "needs exactly " + std::to_string(count) + " numbers");
+        }
+
+        return values;
+    }
+
     std::vector<std::string> strings(const std::string &key, std::size_t count) {
         std::vector<std::string> values;
         for (const toml::node &node : array(key)) {

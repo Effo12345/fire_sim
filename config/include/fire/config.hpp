@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -59,6 +60,7 @@ struct Robot {
     std::vector<Device> devices;
     std::vector<AdiDevice> adi;
     std::vector<std::string> warnings;
+    std::vector<std::string> hand_priors; // Parameters whose prior [model.parameters] set
 };
 
 // VEX gives limits, not noise, so how these divide and everything marked assumed is a prior
@@ -102,7 +104,7 @@ struct Sim {
     bool ideal = false; // Sensors without errors
     double speed = 1;   // Of real time, in the viewer
 
-    double battery_voltage = 12.8;
+    std::optional<double> battery_voltage; // V with no load. Unset: the robot's nominal_battery
     double motor_temperature = 25; // C
     bool unlisted_motors_spin = true;
 

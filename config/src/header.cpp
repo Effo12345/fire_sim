@@ -5,7 +5,7 @@
 namespace fire::config {
 namespace {
 // Writes every field, so a new one has to be added here too
-static_assert(sizeof(RobotConfig) == 1536, "RobotConfig changed. Update robotHeader, then this size");
+static_assert(sizeof(RobotConfig) == 1592, "RobotConfig changed. Update robotHeader, then this size");
 
 std::string literal(float value) {
     char text[32];
@@ -74,8 +74,10 @@ std::string robotHeader(const Robot &robot, std::string_view toml) {
     w.set("width", c.width);
     w.set("center_x", c.center_x);
     w.set("center_y", c.center_y);
-    w.set("rolling_resistance", c.rolling_resistance);
     w.set("idle_current", c.idle_current);
+    w.set("nominal_battery", c.nominal_battery);
+    w.set("gravity", c.gravity);
+    w.set("load_filter_time", c.load_filter_time);
 
     w.set("motor_count", c.motor_count);
     for (std::size_t i = 0; i < c.motor_count; ++i) {
@@ -143,6 +145,10 @@ std::string robotHeader(const Robot &robot, std::string_view toml) {
     for (std::size_t i = 0; i < m.derating_temperature.size(); ++i) {
         w.set("motor_settings.derating_temperature[" + std::to_string(i) + "]", m.derating_temperature[i]);
     }
+    for (std::size_t i = 0; i < m.derating_share.size(); ++i) {
+        w.set("motor_settings.derating_share[" + std::to_string(i) + "]", m.derating_share[i]);
+    }
+    w.set("motor_settings.max_voltage", m.max_voltage);
     w.set("motor_settings.speed_limit_width", m.speed_limit_width);
     w.set("motor_settings.current_limit_width", m.current_limit_width);
 
@@ -152,6 +158,10 @@ std::string robotHeader(const Robot &robot, std::string_view toml) {
     w.set("smoothing.voltage", s.voltage);
     w.set("smoothing.load", s.load);
     w.set("smoothing.friction_limit", s.friction_limit);
+    w.set("smoothing.friction_most", s.friction_most);
+    w.set("smoothing.friction_corner", s.friction_corner);
+    w.set("smoothing.traction_limit", s.traction_limit);
+    w.set("smoothing.creep", s.creep);
 
     for (const ParameterInfo &info : kParameterInfo) {
         w.set(std::string("parameters.") + info.name, c.parameters.*info.member);

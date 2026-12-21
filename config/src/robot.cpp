@@ -56,7 +56,8 @@ struct EncoderEntry {
 
 class Loader {
   public:
-    Loader(const toml::table &root, std::string_view file) : root_(root, "", std::string(file)), toml_(root) {}
+    Loader(const toml::table &root, std::string_view file)
+        : root_(root, "", std::string(file)), toml_(root), file_(file) {}
 
     Robot load() {
         if (root_.integer("schema_version") != 1) {
@@ -71,13 +72,14 @@ class Loader {
         readBody();
         readSensors();
         checkTrackingMotors();
+        readModel();
 
         robot_.config.hash = hash();
         readIdentified();
         root_.finish();
 
         if (const ConfigError error = validate(robot_.config)) {
-            root_.fail(error.field, error.problem);
+            failValidation(error);
         }
 
         return std::move(robot_);
@@ -589,6 +591,148 @@ class Loader {
         return port[0];
     }
 
+    //================================== Model =================================//
+
+    // SI whatever [units] says: these are model values, not measurements of the robot
+    void readModel() {
+        if (!root_.has("model")) {
+            return;
+        }
+
+        Table table = root_.table("model");
+        RobotConfig &c = robot_.config;
+        set(table, "idle_current", c.idle_current);
+        set(table, "nominal_battery", c.nominal_battery);
+        set(table, "gravity", c.gravity);
+        set(table, "load_filter_time", c.load_filter_time);
+
+        if (table.has("parameters")) {
+            Table parameters = table.table("parameters");
+            for (const std::string &name : parameters.keys()) {
+                readPrior(parameters, name);
+            }
+        }
+
+        if (table.has("motor")) {
+            Table motor = table.table("motor");
+            MotorSettings &m = c.motor_settings;
+            if (motor.has("reference_temperature")) {
+                motor.fail("reference_temperature", "comes from motor_temperature in [identified.provenance]");
+            }
+
+            set(motor, "max_voltage", m.max_voltage);
+            set(motor, "derating_temperature", m.derating_temperature);
+            set(motor, "derating_share", m.derating_share);
+            set(motor, "small_torque_scale", m.small_torque_scale);
+            set(motor, "small_back_emf_scale", m.small_back_emf_scale);
+            set(motor, "small_resistance_scale", m.small_resistance_scale);
+            set(motor, "speed_limit_width", m.speed_limit_width);
+            set(motor, "current_limit_width", m.current_limit_width);
+            motor.finish();
+        }
+
+        if (table.has("smoothing")) {
+            Table smoothing = table.table("smoothing");
+            SmoothingSettings &s = c.smoothing;
+            set(smoothing, "slip_speed", s.slip_speed);
+            set(smoothing, "friction_speed", s.friction_speed);
+            set(smoothing, "voltage", s.voltage);
+            set(smoothing, "load", s.load);
+            set(smoothing, "friction_limit", s.friction_limit);
+            set(smoothing, "friction_most", s.friction_most);
+            set(smoothing, "friction_corner", s.friction_corner);
+            set(smoothing, "traction_limit", s.traction_limit);
+            set(smoothing, "creep", s.creep);
+            smoothing.finish();
+        }
+
+        table.finish();
+    }
+
+    // validate() checks the range afterward
+    static void set(Table &table, const std::string &key, float &value) {
+        value = float(table.number(key, value));
+    }
+
+    template <std::size_t N> static void set(Table &table, const std::string &key, std::array<float, N> &values) {
+        if (!table.has(key)) {
+            return;
+        }
+
+        const std::vector<double> numbers = table.numbers(key, N);
+        std::copy(numbers.begin(), numbers.end(), values.begin());
+    }
+
+    // A plain number that replaces the prior. It stays a prior, and [identified.parameters] overrides it
+    void readPrior(Table &parameters, const std::string &name) {
+        if (name == "mass" || name == "com_x" || name == "com_y" || name == "yaw_inertia") {
+            parameters.fail(name, "is set in [robot], with weight, com or front_weight, and yaw_inertia");
+        }
+
+        if (name.starts_with("tracking_diameter_") || name.starts_with("tracking_offset_")) {
+            parameters.fail(name, "comes from diameter and position in [[tracking_wheel]]");
+        }
+
+        if (name == "reference_temperature") {
+            parameters.fail(name, "comes from motor_temperature in [identified.provenance]");
+        }
+
+        if (name == "com_height" && toml_["robot"]["com_height"]) {
+            parameters.fail(name, "is also in [robot]. Keep one of them");
+        }
+
+        Parameter *target = nullptr;
+        for (const ParameterInfo &info : kParameterInfo) {
+            if (name == info.name) {
+                target = &(robot_.config.parameters.*info.member);
+            }
+        }
+
+        if (!target) {
+            parameters.fail(name, "is not a parameter of this robot's model");
+        }
+
+        if (!parameters.require(name).is_number()) {
+            parameters.fail(name, "must be a plain number. Error bars and status belong in [identified]");
+        }
+
+        target->value = float(parameters.number(name));
+        robot_.hand_priors.push_back(name);
+    }
+
+    // Names the key in the file, instead of the RobotConfig field validate() knows
+    [[noreturn]] void failValidation(const ConfigError &error) const {
+        const std::string field = error.field;
+        const std::size_t dot = field.find('.');
+        const std::string group = dot == std::string::npos ? "" : field.substr(0, dot);
+        const std::string key = field.substr(dot + 1);
+
+        const auto failIn = [&](std::initializer_list<const char *> path, const std::string &name) {
+            toml::node_view<const toml::node> node{toml_};
+            std::string where;
+            for (const char *part : path) {
+                node = node[part];
+                where += (where.empty() ? "" : ".") + std::string(part);
+            }
+
+            if (node.is_table() && node.as_table()->contains(name)) {
+                Table(*node.as_table(), where, file_).fail(name, error.problem);
+            }
+        };
+
+        if (group == "motor_settings") {
+            failIn({"model", "motor"}, key);
+        } else if (group == "smoothing") {
+            failIn({"model", "smoothing"}, key);
+        } else if (group.empty()) {
+            failIn({"identified", "parameters"}, key);
+            failIn({"model", "parameters"}, key);
+            failIn({"model"}, key);
+        }
+
+        root_.fail(field, error.problem);
+    }
+
     //================================ Identified ==============================//
 
     // Over the parsed hand-written values, so comments and formatting don't matter. Six hex digits
@@ -660,6 +804,7 @@ class Loader {
             entry.fail("se", "must not be negative");
         }
         *target = value;
+        std::erase(robot_.hand_priors, name);
     }
 
     Parameter *parameter(const std::string &name) {
@@ -685,6 +830,7 @@ class Loader {
 
     Table root_;
     const toml::table &toml_;
+    std::string file_;
     Robot robot_;
     double length_ = 1, mass_ = 1;
 

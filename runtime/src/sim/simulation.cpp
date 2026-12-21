@@ -227,7 +227,7 @@ Simulation &Simulation::get() {
 Simulation::Simulation(const Options &options, const fire::config::Robot &setup, const fire::config::Sim &sim)
     : options_(options), setup_(setup), sim_(sim), plant_(setup.config), phases_(phasesFor(options, sim)) {
     tuning_.start = sim.motor_temperature;
-    plant_.setBatteryVoltage(sim.battery_voltage);
+    plant_.setBatteryVoltage(sim.battery_voltage.value_or(setup.config.nominal_battery));
     plant_.reset({sim.start_x, sim.start_y, sim.start_heading});
     if (sim.walls) {
         world_ = fire::World(fire::perimeter(sim.size_x, sim.size_y));

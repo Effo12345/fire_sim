@@ -87,8 +87,10 @@ void checkRobot(const std::string &file) {
     std::printf("\nModel parameters\n");
     for (const fire::ParameterInfo &info : fire::kParameterInfo) {
         const fire::Parameter &value = p.*info.member;
+        const bool by_hand = std::ranges::find(robot.hand_priors, info.name) != robot.hand_priors.end();
+        const char *source = by_hand ? "set in [model.parameters]" : info.source;
         std::printf("  %-26s %10.5g %-10s %s\n", info.name, value.value, info.unit,
-                    value.status == fire::ParameterStatus::Prior ? info.source : statusName(value.status));
+                    value.status == fire::ParameterStatus::Prior ? source : statusName(value.status));
     }
 
     for (const std::string &warning : robot.warnings) {

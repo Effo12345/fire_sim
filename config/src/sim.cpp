@@ -108,7 +108,9 @@ Sim parseSim(std::string_view text, std::string_view file) {
 
     if (root.has("power")) {
         Table power = root.table("power");
-        positive(power, "battery_voltage", sim.battery_voltage);
+        if (power.has("battery_voltage")) {
+            sim.battery_voltage = power.positive("battery_voltage");
+        }
         sim.motor_temperature = power.number("motor_temperature", sim.motor_temperature);
         power.finish();
     }

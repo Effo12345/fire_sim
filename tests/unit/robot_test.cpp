@@ -230,3 +230,68 @@ TEST_CASE("drivetrains that can't work") {
     CHECK(robot.warnings[0].find("right") != std::string::npos);
     CHECK(robot.free_motors.size() == 4);
 }
+
+TEST_CASE("[model] sets model values and priors, in SI") {
+    const std::string block = "[model]\nidle_current = 0.7\nnominal_battery = 12.5\ngravity = 9.81\n"
+                              "load_filter_time = 0.004\n[model.parameters]\nrolling_resistance = 0.03\n"
+                              "friction_torque_left = 0.4\ncom_height = 0.1\n[model.motor]\nmax_voltage = 11\n"
+                              "derating_temperature = [50, 55, 60, 65]\nderating_share = [0.6, 0.3, 0.1, 0]\n"
+                              "small_torque_scale = 0.5\n[model.smoothing]\ncreep = 0.02\nfriction_most = 0.9\n";
+    const config::Robot robot = config::parseRobot(example() + "\n" + block, "robot.toml");
+    const RobotConfig &c = robot.config;
+
+    CHECK(c.idle_current == 0.7f);
+    CHECK(c.nominal_battery == 12.5f);
+    CHECK(c.gravity == 9.81f);
+    CHECK(c.load_filter_time == 0.004f);
+    CHECK(c.parameters.rolling_resistance.value == 0.03f);
+    CHECK(c.parameters.rolling_resistance.status == ParameterStatus::Prior);
+    CHECK(c.parameters.friction_torque_left.value == 0.4f);
+    CHECK(c.parameters.com_height.value == 0.1f);
+    CHECK(c.motor_settings.max_voltage == 11);
+    CHECK(c.motor_settings.derating_temperature[0] == 50);
+    CHECK(c.motor_settings.derating_share[0] == 0.6f);
+    CHECK(c.motor_settings.small_torque_scale == 0.5f);
+    CHECK(c.smoothing.creep == 0.02f);
+    CHECK(c.smoothing.friction_most == 0.9f);
+    CHECK(c.smoothing.slip_speed == SmoothingSettings{}.slip_speed);
+    CHECK(robot.hand_priors.size() == 3);
+    CHECK(c.hash != config::parseRobot(example(), "robot.toml").config.hash);
+
+    // A fitted value still wins
+    const config::Robot fitted = config::parseRobot(
+        example() + "\n" + block + kIdentified +
+            "[identified.parameters]\nrolling_resistance = { value = 0.05, status = \"identified\" }\n",
+        "robot.toml");
+    CHECK(fitted.config.parameters.rolling_resistance.value == 0.05f);
+    CHECK(fitted.config.parameters.rolling_resistance.status == ParameterStatus::Identified);
+    CHECK(fitted.hand_priors.size() == 2);
+}
+
+TEST_CASE("[model] keys and values") {
+    checkAdded("[model]\nwind = 1\n", "wind", "not a known key");
+    checkAdded("[model.motor]\ntorque = 1\n", "torque", "not a known key");
+    checkAdded("[model.parameters]\ndrag = 1\n", "drag", "not a parameter");
+    checkAdded("[model.parameters]\nmass = 5\n", "mass", "[robot]");
+    checkAdded("[model.parameters]\nyaw_inertia = 0.1\n", "yaw_inertia", "[robot]");
+    checkAdded("[model.parameters]\ntracking_diameter_forward = 0.07\n", "tracking_diameter", "[[tracking_wheel]]");
+    checkAdded("[model.parameters]\nreference_temperature = 30\n", "reference_temperature", "provenance");
+    checkAdded("[model.motor]\nreference_temperature = 30\n", "reference_temperature", "provenance");
+    checkAdded("[model.parameters]\nrolling_resistance = { value = 0.02 }\n", "rolling_resistance", "plain number");
+    checkAdded("[model.motor]\nderating_share = [0.5, 0.25]\n", "derating_share", "exactly 4");
+    checkAdded("[model.smoothing]\ncreep = \"small\"\n", "creep", "must be a number");
+    const std::string twice = replaced(example(), "# com_height = 4.0", "com_height = 4.0");
+    checkError(twice + "\n[model.parameters]\ncom_height = 0.1\n", "com_height = 0.1", "Keep one of them");
+
+    // validate() finds these. The error names the key in the file
+    checkAdded("[model]\ngravity = -1\n", "gravity", "model.gravity: must be positive");
+    checkAdded("[model.motor]\nderating_share = [0.5, 0.25, 0.125, 2]\n", "derating_share",
+               "model.motor.derating_share: must be from 0 to 1");
+    checkAdded("[model.motor]\nderating_temperature = [55, 50, 65, 70]\n", "derating_temperature", "must rise");
+    checkAdded("[model.smoothing]\ncreep = 0\n", "creep", "model.smoothing.creep: must be positive");
+    checkAdded("[model.parameters]\nrolling_resistance = -0.1\n", "rolling_resistance",
+               "model.parameters.rolling_resistance: must not be negative");
+    checkAdded("[model.parameters]\nrolling_resistance = 0.02\n" + kIdentified +
+                   "[identified.parameters]\nrolling_resistance = { value = -1, status = \"prior\" }\n",
+               "rolling_resistance", "identified.parameters.rolling_resistance");
+}

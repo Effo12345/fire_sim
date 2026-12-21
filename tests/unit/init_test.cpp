@@ -55,7 +55,8 @@ TEST_CASE("init's sim.toml shows the real defaults") {
     CHECK(sim.ideal == defaults.ideal);
     CHECK(sim.speed == defaults.speed);
     CHECK(sim.unlisted_motors_spin == defaults.unlisted_motors_spin);
-    CHECK(sim.battery_voltage == defaults.battery_voltage);
+    CHECK(!plain.battery_voltage);
+    CHECK(sim.battery_voltage.value_or(0) == Approx(RobotConfig{}.nominal_battery).epsilon(1e-6));
     CHECK(sim.motor_temperature == defaults.motor_temperature);
     CHECK(sim.autonomous_time == defaults.autonomous_time);
     CHECK(sim.driver_time == defaults.driver_time);
