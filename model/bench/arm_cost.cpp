@@ -1,6 +1,7 @@
 // Instructions per prediction step on an ARMv7 build, counted by QEMU (see bench/arm_cost.sh). Instructions, not
 // cycles: QEMU has no pipeline or cache model.
 #include "fire/prediction.hpp"
+#include "fire/skid.hpp"
 
 #include "../tests/robots.hpp"
 
@@ -14,11 +15,13 @@ std::uint32_t instructions() {
     return count;
 }
 
-template <class T> void measure(const char *name, const fire::RobotConfig &config) {
+template <class T, class Model = fire::PredictionModel<T>, class State = fire::PredictionState<T>,
+          class Jacobians = fire::Jacobians<T>>
+void measure(const char *name, const fire::RobotConfig &config) {
     constexpr int kRuns = 200;
-    const fire::PredictionModel<T> model(config);
-    fire::Jacobians<T> j;
-    fire::PredictionState<T> s{};
+    const Model model(config);
+    Jacobians j;
+    State s{};
 
     std::uint32_t start = instructions();
     for (int i = 0; i < kRuns; ++i) {
@@ -48,6 +51,10 @@ int main() {
     measure<double>("6 wheels, double", six);
     measure<float>("8 wheels, float", eight);
     measure<double>("8 wheels, double", eight);
+
+    using fire::SkidJacobians, fire::SkidModel, fire::SkidState;
+    measure<float, SkidModel<float>, SkidState<float>, SkidJacobians<float>>("skid, 6 wheels, float", six);
+    measure<float, SkidModel<float>, SkidState<float>, SkidJacobians<float>>("skid, 8 wheels, float", eight);
 
     return 0;
 }
