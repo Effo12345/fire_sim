@@ -1,6 +1,6 @@
 #pragma once
 // Up-front checks of a RobotConfig, for the PC loader and the brain alike: no exceptions, no allocation.
-#include <fire/robot_config.hpp>
+#include "fire/robot_config.hpp"
 
 namespace fire {
 

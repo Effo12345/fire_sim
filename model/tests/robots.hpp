@@ -1,6 +1,6 @@
 #pragma once
 // Robots for the tests. The default is the fire_docs robot of docs/contract/robot_toml.md, with placeholder weight.
-#include <fire/robot_config.hpp>
+#include "fire/robot_config.hpp"
 
 #include <cmath>
 

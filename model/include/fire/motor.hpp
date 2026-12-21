@@ -1,8 +1,8 @@
 #pragma once
 // The V5 motor as the model sees it: voltage in, current out, with the firmware's current and speed limits rounded so
 // they can be differentiated (docs/contract/model.md, "Motor").
-#include <fire/math.hpp>
-#include <fire/robot_config.hpp>
+#include "fire/math.hpp"
+#include "fire/robot_config.hpp"
 
 #include <algorithm>
 
@@ -20,16 +20,16 @@ template <class T> struct MotorConstants {
     T blend_width{};   // A, how fast the speed limit swaps sides as the current changes sign
 };
 
-// The firmware's share of full current at a temperature: 1, 0.5, 0.25, 0.125, 0.
+// The firmware's share of full current at a temperature
 inline double deratingLevel(const MotorSettings &settings, double temperature) {
-    constexpr std::array<double, 5> levels{1, 0.5, 0.25, 0.125, 0};
-
-    std::size_t level = 0;
-    while (level < settings.derating_temperature.size() && temperature >= settings.derating_temperature[level]) {
-        ++level;
+    double share = 1;
+    for (std::size_t level = 0; level < settings.derating_temperature.size(); ++level) {
+        if (temperature >= settings.derating_temperature[level]) {
+            share = settings.derating_share[level];
+        }
     }
 
-    return levels[level];
+    return share;
 }
 
 template <class T>

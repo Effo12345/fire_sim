@@ -3,8 +3,9 @@
 #include "../../model/tests/robots.hpp"
 #include "harness.hpp"
 
-#include <fire/log.hpp>
-#include <fire/sysid/fit.hpp>
+#include "fire/log.hpp"
+#include "fire/prediction.hpp"
+#include "fire/sysid/fit.hpp"
 
 #include <gtest/gtest.h>
 
@@ -82,6 +83,7 @@ struct Case {
     Engine engine;
     bool traction;
     std::uint64_t seed;
+    bool quick = false;
 };
 
 class Level1 : public ::testing::TestWithParam<Case> {};
@@ -105,7 +107,7 @@ double truthOf(const RobotConfig &c, const std::string &name) {
 }
 
 TEST_P(Level1, RecoversTheRobot) {
-    const auto [engine, traction, seed] = GetParam();
+    const auto [engine, traction, seed, quick] = GetParam();
     const auto truth = robot(traction, engine);
     const auto bytes = testing::recordRoutine(truth, {.engine = engine, .seed = seed});
     const auto data = sysid::convert(log::read(bytes), prior(traction));
@@ -113,6 +115,7 @@ TEST_P(Level1, RecoversTheRobot) {
 
     sysid::FitOptions options;
     options.engine = engine;
+    options.quick = quick;
     options.parallel = runThreads;
     const auto r = sysid::fit(data, prior(traction), options);
     ASSERT_EQ(r.error, "");
@@ -144,21 +147,27 @@ TEST_P(Level1, RecoversTheRobot) {
 
 INSTANTIATE_TEST_SUITE_P(Robots, Level1,
                          ::testing::Values(Case{Engine::Prediction, false, 1}, Case{Engine::Prediction, true, 2},
-                                           Case{Engine::Plant, false, 3}, Case{Engine::Plant, true, 4}),
+                                           Case{Engine::Prediction, false, 1, true},
+                                           Case{Engine::Prediction, true, 2, true}, Case{Engine::Plant, false, 3},
+                                           Case{Engine::Plant, true, 4}),
                          [](const auto &info) {
                              return std::string(info.param.engine == Engine::Plant ? "Plant" : "Prediction") +
-                                    (info.param.traction ? "Traction" : "Omni");
+                                    (info.param.traction ? "Traction" : "Omni") + (info.param.quick ? "Quick" : "");
                          });
 
 // One recording can pass by luck. Over many, a pull (error over standard error) should average 0 with a spread of 1
-TEST(Level1, StandardErrorsAreHonest) {
+class Honesty : public ::testing::TestWithParam<bool> {};
+
+TEST_P(Honesty, StandardErrorsAreHonest) {
     constexpr int kRuns = 20;
+    sysid::FitOptions options;
+    options.quick = GetParam();
     const auto truth = robot(false, Engine::Prediction);
 
     std::vector<sysid::FitResult> results(kRuns);
     runThreads(kRuns, [&](int i) {
         const auto bytes = testing::recordRoutine(truth, {.engine = Engine::Prediction, .seed = 100u + i});
-        results[i] = sysid::fit(sysid::convert(log::read(bytes), prior(false)), prior(false));
+        results[i] = sysid::fit(sysid::convert(log::read(bytes), prior(false)), prior(false), options);
     });
 
     std::map<std::string, std::vector<double>> pulls;
@@ -178,9 +187,13 @@ TEST(Level1, StandardErrorsAreHonest) {
         }
 
         // With 20 runs, the RMS of honest pulls stays under 1.6 in all but about 1 of 10,000 cases
+        std::printf("  %-28s %.2f\n", name.c_str(), std::sqrt(square));
         EXPECT_LT(std::sqrt(square), 1.6) << name;
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(Fits, Honesty, ::testing::Bool(),
+                         [](const auto &info) { return std::string(info.param ? "Quick" : "Full"); });
 
 // A symmetric robot driven straight never turns, so what only turning shows must go back to its prior and say why. (An
 // uneven robot veers, and the fit does learn from that.)
@@ -216,8 +229,51 @@ TEST(Level1, UnexcitedParametersKeepTheirPriors) {
     }
 }
 
+// The feedforward must hold and change speed in the model it came from, at speeds between the two it was read at
+TEST(Report, FeedforwardDrivesTheModel) {
+    for (const bool turning : {false, true}) {
+        const auto config = robot(false, Engine::Prediction);
+        const auto f = turning ? sysid::angularFeedforward(config) : sysid::linearFeedforward(config);
+        const PredictionModel<double> model(config, config.motor_settings.reference_temperature,
+                                            config.nominal_battery);
+        const double top = 11 / f.v;
+        std::printf("  %s kS %.3f kV %.3f kA %.3f\n", turning ? "angular" : "linear", f.s, f.v, f.a);
+        EXPECT_GT(f.s, 0);
+
+        for (const double share : {0.3, 0.45}) {
+            for (const double volts_to_spare : {0.0, 1.0}) {
+                const double speed = share * top, wanted = volts_to_spare / f.a;
+                const double volts = f.s + f.v * speed + f.a * wanted;
+                PredictionState<double> s{};
+                (turning ? s.w : s.v) = speed;
+                const auto next = model.step(s, turning ? -volts : volts, volts, 0.01);
+                const double got = ((turning ? next.w : next.v) - speed) / 0.01;
+                EXPECT_NEAR(got * f.a, volts_to_spare, 0.15) << turning << " " << share; // V
+            }
+        }
+    }
+}
+
+// Stopped at once, a fit still returns values and says that it isn't complete
+TEST(Report, StoppedFitSaysSo) {
+    const auto truth = robot(false, Engine::Prediction);
+    const auto bytes = testing::recordRoutine(truth, {.engine = Engine::Prediction, .seed = 5});
+    sysid::FitOptions options;
+    options.quick = true;
+    options.parallel = runThreads;
+    options.progress = [](double) { return false; };
+
+    const auto r = sysid::fit(sysid::convert(log::read(bytes), prior(false)), prior(false), options);
+    EXPECT_EQ(r.error, "");
+    EXPECT_FALSE(r.complete);
+    EXPECT_FALSE(r.parameters.empty());
+    EXPECT_NE(sysid::identifiedToml(r, options, "1").find("ran out of time"), std::string::npos);
+}
+
 TEST(Report, WritesTheIdentifiedBlock) {
     sysid::FitResult r;
+    r.config = prior(false);
+    r.area = {2.4, 2.4};
     r.config.hash = 0x9c41d2;
     r.temperature = 34;
     r.parameters = {{"yaw_inertia", {0.118f, 0.004f, ParameterStatus::Identified}, 0.1, ""},
@@ -226,6 +282,7 @@ TEST(Report, WritesTheIdentifiedBlock) {
     const auto toml = sysid::identifiedToml(r, {}, "run 3");
     for (const char *line :
          {"# >>> fire_sysid begin", "robot_hash = \"9c41d2\"", "date = \"run 3\"", "motor_temperature = 34.0",
+          "area = [2.4, 2.4]", "[identified.derived]\nlinear = { kS = ", "angular = { kS = ",
           "yaw_inertia = { value = 0.118, se = 0.004, status = \"identified\" }",
           "tire_slip_stiffness = { value = 7.0, status = \"prior\", reason = \"not excited enough\" }",
           "# <<< fire_sysid end"}) {

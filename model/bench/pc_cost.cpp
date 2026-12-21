@@ -1,5 +1,5 @@
 // Time per prediction step on this computer. Build with -O3 and run it alone.
-#include <fire/prediction.hpp>
+#include "fire/prediction.hpp"
 
 #include "../tests/robots.hpp"
 

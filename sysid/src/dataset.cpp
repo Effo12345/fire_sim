@@ -16,6 +16,19 @@ double number(const std::string &toml, const std::string &key) {
     return at == std::string::npos ? 0 : std::strtod(toml.c_str() + at + key.size() + 4, nullptr);
 }
 
+// A pair written as [a, b]
+std::array<double, 2> pair(const std::string &toml, const std::string &key) {
+    const auto at = toml.find("\n" + key + " = [");
+    if (at == std::string::npos) {
+        return {};
+    }
+
+    char *end = nullptr;
+    const double a = std::strtod(toml.c_str() + at + key.size() + 5, &end);
+
+    return {a, *end == ',' ? std::strtod(end + 1, nullptr) : 0};
+}
+
 // The forward-most and the sideways-most tracking wheels
 void pickTracking(const RobotConfig &config, Dataset &out) {
     for (int i = 0; i < config.tracking_count; ++i) {
@@ -63,8 +76,15 @@ Dataset convert(const log::Recording &r, const RobotConfig &config) {
 
     pickTracking(config, out);
     std::vector<int> tracking;
+    std::vector<double> roll; // Wheel rad per count
     for (int i = 0; i < config.tracking_count; ++i) {
-        tracking.push_back(column("tracking_" + std::string(config.tracking[i].name.data()) + ".position"));
+        const auto &wheel = config.tracking[i];
+        tracking.push_back(column("tracking_" + std::string(wheel.name.data()) + ".position"));
+
+        // Rotation sensors count hundredths of a degree, three-wire encoders whole ones
+        const bool adi = wheel.sensor == TrackingSensor::AdiEncoder;
+        const bool reversed = adi ? wheel.reversed : wheel.port < 0;
+        roll.push_back((reversed ? -1 : 1) * (adi ? 1 : 0.01) * kPi / 180 / wheel.ratio);
     }
 
     const int rotation = column("imu.rotation");
@@ -107,8 +127,7 @@ Dataset convert(const log::Recording &r, const RobotConfig &config) {
         out.battery_current.push_back(r.at(k, current) * 1e-3);
 
         for (int i = 0; i < config.tracking_count; ++i) {
-            const double centidegrees = r.at(k, tracking[i]);
-            out.tracking[i].push_back(centidegrees * 0.01 * kPi / 180 / config.tracking[i].ratio);
+            out.tracking[i].push_back(r.at(k, tracking[i]) * roll[i]);
         }
     }
 
@@ -128,6 +147,7 @@ Dataset convert(const log::Recording &r, const RobotConfig &config) {
 
     out.measured.taped_distance = number(r.header, "taped_distance");
     out.measured.turn_angle = number(r.header, "turn_angle") * kPi / 180;
+    out.measured.area = pair(r.header, "area");
 
     return out;
 }

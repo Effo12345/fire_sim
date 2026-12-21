@@ -3,9 +3,10 @@
 // joint fit that simulates short windows and compares them with what was logged (docs/handoff/sysid.md).
 //
 // The same code fits the prediction model (what the brain runs) and the plant (a PC only).
-#include <fire/robot_config.hpp>
-#include <fire/sysid/dataset.hpp>
+#include "fire/robot_config.hpp"
+#include "fire/sysid/dataset.hpp"
 
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -33,6 +34,14 @@ struct FitOptions {
     double keep = 0.5;   // A parameter must cut its prior's uncertainty to this share, or it returns to the prior
     int max_iterations = 25;
 
+    // For the brain: gets close with far fewer replays, from one-sided slopes and from reusing each window's own
+    // slopes, then finishes with the full method
+    bool quick = false;
+
+    // Called between steps with a rough share of the work done, 0 to 1. Returning false ends the fit with the best
+    // values so far. Null never stops it
+    std::function<bool(double done)> progress;
+
     // Runs job(0) to job(n - 1), in any order or at once. Null runs them in turn
     std::function<void(int n, const std::function<void(int)> &job)> parallel;
 };
@@ -50,6 +59,15 @@ struct Holdout {
     double heading = 0;  // RMS, rad
 };
 
+// V = kS sign(speed) + kV speed + kA acceleration, for the voltage on both sides (turning: opposite sides)
+struct Feedforward {
+    double s = 0, v = 0, a = 0;
+};
+
+// Read off the prediction model, so friction, scrub and gearing are all in it
+Feedforward linearFeedforward(const RobotConfig &config);  // m/s
+Feedforward angularFeedforward(const RobotConfig &config); // rad/s
+
 struct FitResult {
     std::string error;
     RobotConfig config; // With the fitted parameters
@@ -59,6 +77,8 @@ struct FitResult {
     double residual = 0;        // RMS in sigmas: about 1 when the model and the noise explain the data
     int iterations = 0;
     int windows = 0;
+    bool complete = true;         // False if it was stopped early
+    std::array<double, 2> area{}; // m, from the recording
     Holdout holdout;
 };
 

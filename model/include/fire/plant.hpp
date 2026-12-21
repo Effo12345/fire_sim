@@ -3,9 +3,9 @@
 // (docs/contract/model.md). Ported from amr_sim's plant, without its rollers and pitch.
 //
 // Single owner, synchronous, deterministic. Nothing allocates or throws.
-#include <fire/math.hpp>
-#include <fire/motor.hpp>
-#include <fire/robot_config.hpp>
+#include "fire/math.hpp"
+#include "fire/motor.hpp"
+#include "fire/robot_config.hpp"
 
 #include <array>
 #include <cstdint>
@@ -55,10 +55,8 @@ struct PlantOutput {
 };
 
 struct PlantSettings {
-    double substep = 1.25e-4;        // s, upper bound
-    int max_refinement = 6;          // Times a substep may halve itself in stiff transients
-    double load_filter_time = 0.002; // s, lag on the accelerations that shift load
-    double gravity = 9.80665;
+    double substep = 1.25e-4; // s, upper bound
+    int max_refinement = 6;   // Times a substep may halve itself in stiff transients
 };
 
 class Plant {
@@ -119,8 +117,8 @@ class Plant {
     PlantOutput output_;
     std::array<double, kMaxDriveWheels> load_{};
     double com_ax_ = 0, com_ay_ = 0; // Filtered
-    double open_circuit_ = 12.8;
-    double supply_ = 12.8;
+    double open_circuit_ = 0;        // From the config
+    double supply_ = 0;
     Wrench external_;
 
     std::array<Drive, kMaxDriveMotors> drives_{};

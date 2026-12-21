@@ -8,9 +8,9 @@
 // - Scrub is summed wheel by wheel, with load shifted by the acceleration the motors and the turn ask for.
 //
 // Motor delay is not in here: pass the voltages that act during the step, i.e. the commands from motor_delay ago.
-#include <fire/math.hpp>
-#include <fire/motor.hpp>
-#include <fire/robot_config.hpp>
+#include "fire/math.hpp"
+#include "fire/motor.hpp"
+#include "fire/robot_config.hpp"
 
 #include <algorithm>
 #include <array>
@@ -53,13 +53,15 @@ template <class T> class PredictionModel {
   public:
     // Check the config with validate() first.
     explicit PredictionModel(const RobotConfig &config)
-        : PredictionModel(config, config.motor_settings.reference_temperature, 12.8) {}
+        : PredictionModel(config, config.motor_settings.reference_temperature, config.nominal_battery) {}
 
     // Motor temperature in C, and the battery's no-load voltage.
     PredictionModel(const RobotConfig &config, double temperature, double battery_voltage);
 
-    PredictionState<T> step(const PredictionState<T> &s, T left, T right, T dt) const {
-        return advance<T>(s, left, right, dt);
+    // `now`, if given, gets what sides() returns at `s`, which the step works out anyway
+    PredictionState<T> step(const PredictionState<T> &s, T left, T right, T dt,
+                            std::array<SideLoad<T>, kGroups> *now = nullptr) const {
+        return advance<T>(s, left, right, dt, now);
     }
 
     void linearize(const PredictionState<T> &s, T left, T right, T dt, Jacobians<T> &out) const;
@@ -121,7 +123,8 @@ template <class T> class PredictionModel {
     Forces<S> forces(const Vector<S, 3> &u, const Vector<S, kGroups> &volts, const T &dt,
                      std::array<SideLoad<S>, kGroups> *out = nullptr) const;
     template <class S>
-    PredictionState<S> advance(const PredictionState<S> &s, const S &left, const S &right, const T &dt) const;
+    PredictionState<S> advance(const PredictionState<S> &s, const S &left, const S &right, const T &dt,
+                               std::array<SideLoad<S>, kGroups> *now = nullptr) const;
 
     std::array<Side, kGroups> sides_{};
     std::array<Wheel, kMaxDriveWheels> wheels_{};
@@ -136,6 +139,7 @@ template <class T> class PredictionModel {
     Matrix<T, 3, 3> mass_inverse_;
     T friction_{}, slip_compliance_{};
     T rolling_resistance_{};
+    T max_voltage_{};
     T supply_{}, battery_resistance_{};
     SmoothingSettings smoothing_;
 };
@@ -145,7 +149,7 @@ template <class T> class PredictionModel {
 template <class T>
 PredictionModel<T>::PredictionModel(const RobotConfig &config, double temperature, double battery_voltage)
     : smoothing_(config.smoothing) {
-    constexpr double gravity = 9.80665;
+    const double gravity = config.gravity;
     const auto &p = config.parameters;
     const double m = p.mass.value, cx = p.com_x.value, cy = p.com_y.value;
 
@@ -261,7 +265,8 @@ PredictionModel<T>::PredictionModel(const RobotConfig &config, double temperatur
     com_y_ = T(cy);
     friction_ = T(mu);
     slip_compliance_ = T(mu / p.tire_slip_stiffness.value);
-    rolling_resistance_ = T(config.rolling_resistance);
+    rolling_resistance_ = T(p.rolling_resistance.value);
+    max_voltage_ = T(config.motor_settings.max_voltage);
     battery_resistance_ = T(p.battery_resistance.value);
     supply_ = T(battery_voltage - p.battery_resistance.value * config.idle_current);
 }
@@ -323,15 +328,15 @@ PredictionModel<T>::forces(const Vector<S, 3> &u, const Vector<S, kGroups> &volt
 
     const S &v = u[0], &w = u[1], &vy = u[2];
     const S one = S(T(1)), slip_speed = S(T(smoothing_.slip_speed));
-    const S most = S(T(0.95)), corner = S(T(0.05)); // Of the friction ellipse, where creep would run away
+    const S most = S(T(smoothing_.friction_most)), corner = S(T(smoothing_.friction_corner));
     const T half = T(0.5);
     const T inverse_slip_speed = T(1) / T(smoothing_.slip_speed);
     const T inverse_friction_speed = T(1) / T(smoothing_.friction_speed);
 
     const auto limited = [&](const S &volt, const S &supply) {
-        // The lesser of 12 V and the supply
+        // The lesser of the firmware's limit and the supply
         const S width = S(T(smoothing_.voltage));
-        const S available = half * (S(T(12)) + supply - smoothAbs<S>(S(T(12)) - supply, width));
+        const S available = half * (S(max_voltage_) + supply - smoothAbs<S>(S(max_voltage_) - supply, width));
 
         return smoothClamp<S>(volt, available, width);
     };
@@ -430,7 +435,7 @@ PredictionModel<T>::forces(const Vector<S, 3> &u, const Vector<S, kGroups> &volt
         const S pace = smoothAbs<S>(ground[g], slip_speed);
 
         // Slip is relative to the faster of shaft and floor, which is the shaft when driving
-        const S driving = half * (slip * ground[g] / pace + smoothAbs<S>(slip, S(T(0.01))));
+        const S driving = half * (slip * ground[g] / pace + smoothAbs<S>(slip, S(T(smoothing_.creep))));
         const S gain = (slip_compliance_ * side.inverse_radius / friction_) * pace * guess[g].slope * inverse_load;
         const S settle = one / (one - gain);
         const S speed = free_speed[g] + side.inverse_radius * slip * pace * settle / (one - driving);
@@ -446,7 +451,8 @@ PredictionModel<T>::forces(const Vector<S, 3> &u, const Vector<S, kGroups> &volt
         const S grip = friction_ * side_load[g] + side.folded_mass * smoothAbs<S>(floor_accel[g], one);
         const auto roll = friction<S>(inverse_slip_speed * ground[g], (inverse_slip_speed * side.radius) * ahead,
                                       S(inverse_slip_speed * dt * rolling_resistance_ * gravity_));
-        const S along = smoothClamp<S>(net, grip, T(0.02) * grip) - rolling_resistance_ * side_load[g] * roll.value;
+        const S along = smoothClamp<S>(net, grip, T(smoothing_.traction_limit) * grip) -
+                        rolling_resistance_ * side_load[g] * roll.value;
 
         total.force[0] += along;
         total.force[1] += -(side.y * along);
@@ -472,13 +478,13 @@ PredictionModel<T>::forces(const Vector<S, 3> &u, const Vector<S, kGroups> &volt
 // follow by the trapezoid rule.
 template <class T>
 template <class S>
-PredictionState<S> PredictionModel<T>::advance(const PredictionState<S> &s, const S &left, const S &right,
-                                               const T &dt) const {
+PredictionState<S> PredictionModel<T>::advance(const PredictionState<S> &s, const S &left, const S &right, const T &dt,
+                                               std::array<SideLoad<S>, kGroups> *now) const {
     using std::cos, std::sin;
     const T one = T(1);
 
     const Vector<S, 3> u{s.v, s.w, s.vy};
-    const auto first = forces<S>(u, {left, right}, dt);
+    const auto first = forces<S>(u, {left, right}, dt, now);
 
     // L D L^T factors of mass + gamma dt slope, which is positive definite
     const T reach = T(1.7071067811865475) * dt; // gamma = 1 + 1/sqrt(2)

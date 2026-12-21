@@ -1,7 +1,7 @@
 #pragma once
 // A simulated robot that drives the routine and records it as .firelog bytes, the way fire_sysid will on a brain.
-#include <fire/robot_config.hpp>
-#include <fire/sysid/fit.hpp>
+#include "fire/robot_config.hpp"
+#include "fire/sysid/fit.hpp"
 
 #include <cstdint>
 #include <vector>

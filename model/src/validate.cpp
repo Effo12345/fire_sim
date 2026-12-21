@@ -19,7 +19,7 @@ Range rangeOf(const Parameter Parameters::*member) {
     for (const auto m :
          {&P::com_height, &P::resistance_temp_slope, &P::torque_temp_slope, &P::motor_delay, &P::friction_torque_left,
           &P::friction_torque_right, &P::viscous_friction_left, &P::viscous_friction_right, &P::battery_resistance,
-          &P::imu_delay, &P::tracking_delay, &P::motor_sensor_delay}) {
+          &P::rolling_resistance, &P::imu_delay, &P::tracking_delay, &P::motor_sensor_delay}) {
         if (member == m) {
             return Range::Nonnegative;
         }
@@ -57,8 +57,18 @@ ConfigError validate(const RobotConfig &c) {
         float value;
         Range range;
     } settings[] = {
-        {"rolling_resistance", c.rolling_resistance, Range::Nonnegative},
         {"idle_current", c.idle_current, Range::Nonnegative},
+        {"nominal_battery", c.nominal_battery, Range::Positive},
+        {"gravity", c.gravity, Range::Positive},
+        {"load_filter_time", c.load_filter_time, Range::Nonnegative},
+        {"motor_settings.max_voltage", c.motor_settings.max_voltage, Range::Positive},
+        {"smoothing.voltage", c.smoothing.voltage, Range::Positive},
+        {"smoothing.load", c.smoothing.load, Range::Positive},
+        {"smoothing.friction_limit", c.smoothing.friction_limit, Range::Positive},
+        {"smoothing.friction_most", c.smoothing.friction_most, Range::Positive},
+        {"smoothing.friction_corner", c.smoothing.friction_corner, Range::Positive},
+        {"smoothing.traction_limit", c.smoothing.traction_limit, Range::Positive},
+        {"smoothing.creep", c.smoothing.creep, Range::Positive},
         {"smoothing.slip_speed", c.smoothing.slip_speed, Range::Positive},
         {"smoothing.friction_speed", c.smoothing.friction_speed, Range::Positive},
         {"motor_settings.speed_limit_width", c.motor_settings.speed_limit_width, Range::Positive},
@@ -70,6 +80,17 @@ ConfigError validate(const RobotConfig &c) {
     for (const auto &s : settings) {
         if (const char *problem = check(s.value, s.range)) {
             return {s.name, problem};
+        }
+    }
+
+    const auto &derating = c.motor_settings;
+    for (std::size_t i = 0; i < derating.derating_share.size(); ++i) {
+        if (!(derating.derating_share[i] >= 0 && derating.derating_share[i] <= 1)) {
+            return {"motor_settings.derating_share", "must be from 0 to 1"};
+        }
+        if (!std::isfinite(derating.derating_temperature[i]) ||
+            (i > 0 && derating.derating_temperature[i] <= derating.derating_temperature[i - 1])) {
+            return {"motor_settings.derating_temperature", "must rise from one level to the next"};
         }
     }
 

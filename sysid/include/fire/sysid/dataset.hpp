@@ -1,8 +1,8 @@
 #pragma once
 // A recording in the units the model uses. This is the only place where PROS units and signs are converted, so a
 // mistake here never ruins a recording (docs/contract/log_format.md).
-#include <fire/log.hpp>
-#include <fire/robot_config.hpp>
+#include "fire/log.hpp"
+#include "fire/robot_config.hpp"
 
 #include <array>
 #include <cstdint>
@@ -27,8 +27,9 @@ struct Segment {
 
 // What the operator measured, from the log header. Zero when absent.
 struct Measurements {
-    double taped_distance = 0; // m driven in the Distance stage
-    double turn_angle = 0;     // rad turned in the Turns stage, between the two times it was squared to the wall
+    double taped_distance = 0;    // m driven in the Distance stage
+    double turn_angle = 0;        // rad turned in the Turns stage, between the two times it was squared to the wall
+    std::array<double, 2> area{}; // m, the clear floor the runs were planned for
 };
 
 struct Dataset {

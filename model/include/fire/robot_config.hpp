@@ -66,6 +66,7 @@ struct Parameters {
     Parameter omni_lateral_friction{0.1f};
     Parameter tire_slip_stiffness{7.0f};
     Parameter tire_cornering_stiffness{7.0f};
+    Parameter rolling_resistance{0.01f}; // c_rr, of each wheel's load
 
     Parameter battery_resistance{0.1f};
 
@@ -113,6 +114,8 @@ inline constexpr std::array kParameterInfo{
     ParameterInfo{"omni_lateral_friction", "1", FittedBy::Brain, "assumed", &Parameters::omni_lateral_friction},
     ParameterInfo{"tire_slip_stiffness", "1", FittedBy::Pc, "amr_sim", &Parameters::tire_slip_stiffness},
     ParameterInfo{"tire_cornering_stiffness", "1/rad", FittedBy::Pc, "amr_sim", &Parameters::tire_cornering_stiffness},
+    ParameterInfo{"rolling_resistance", "1", FittedBy::Nothing, "assumed; not separable from shaft friction",
+                  &Parameters::rolling_resistance},
     ParameterInfo{"battery_resistance", "ohm", FittedBy::Brain, "assumed", &Parameters::battery_resistance},
     ParameterInfo{"gyro_scale", "1", FittedBy::Brain, "nominal", &Parameters::gyro_scale},
     ParameterInfo{"imu_delay", "s", FittedBy::Brain, "assumed", &Parameters::imu_delay},
@@ -177,7 +180,7 @@ struct DistanceSensor {
 
 //============================= Model settings =============================//
 
-// Fixed inputs of the model that no fit touches. All are priors.
+// Fixed inputs of the model that no fit touches. All are priors, and robot.toml can set every one under [model].
 struct MotorSettings {
     float reference_temperature = 25; // C, T0 of the motor constants: the mean during the fit once identified
 
@@ -189,6 +192,9 @@ struct MotorSettings {
 
     // Assumed: VEX publishes the current levels (50, 25, 12.5, 0%) but not their temperatures, C
     std::array<float, 4> derating_temperature{55, 60, 65, 70};
+    std::array<float, 4> derating_share{0.5f, 0.25f, 0.125f, 0}; // Of full current, above each of those. VEX
+
+    float max_voltage = 12; // V, the most the firmware commands
 
     // Assumed: how sharply the firmware's limits bite, as a fraction of the limit. Zero would be a hard corner
     float speed_limit_width = 0.02f;
@@ -200,9 +206,13 @@ struct SmoothingSettings {
     float friction_speed = 0.5f; // rad/s at the group shaft, w_eps: width of the dry friction tanh. Assumed
 
     // Prediction model only, assumed: rounding of limits that the plant keeps sharp
-    float voltage = 0.1f;         // V, the supply limit
-    float load = 1.0f;            // N, a wheel lifting off
-    float friction_limit = 0.02f; // Fraction of the friction ellipse
+    float voltage = 0.1f;          // V, the supply limit
+    float load = 1.0f;             // N, a wheel lifting off
+    float friction_limit = 0.02f;  // Fraction of the friction ellipse
+    float friction_most = 0.95f;   // Share of the friction ellipse a side may use, where creep would run away
+    float friction_corner = 0.05f; // How sharply that share is reached
+    float traction_limit = 0.02f;  // Rounding of a side's traction limit, as a fraction of it
+    float creep = 0.01f;           // Rounding of the creep ratio near zero
 };
 
 //================================= Robot ==================================//
@@ -213,8 +223,10 @@ struct RobotConfig {
 
     float length = 0, width = 0;      // Footprint
     float center_x = 0, center_y = 0; // Of the footprint
-    float rolling_resistance = 0.01f; // c_rr. Assumed; not separable from shaft friction
     float idle_current = 0.5f;        // A, everything on the battery except motors. Assumed
+    float nominal_battery = 12.8f;    // V with no load, when nothing measured it
+    float gravity = 9.80665f;         // m/s^2
+    float load_filter_time = 0.002f;  // s, plant only: lag on the accelerations that shift load
 
     std::uint8_t motor_count = 0;
     std::uint8_t wheel_count = 0;
