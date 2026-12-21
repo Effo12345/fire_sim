@@ -1,4 +1,5 @@
-// Runs the unmodified PROS template's program under a Session and steers it. Usage: session_test BUILD_FOLDER
+// Runs the unmodified PROS template's program under a Session and steers it, then the operator test program for the
+// brain screen. Usage: session_test BUILD_FOLDER PROGRAMS_FOLDER
 #include "session.hpp"
 
 #include <chrono>
@@ -47,7 +48,7 @@ void listen(Session &session, int ms) {
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 2) {
+    if (argc != 3) {
         return 2;
     }
 
@@ -118,6 +119,16 @@ int main(int argc, char **argv) {
     check(session.lcd[1].empty() && session.now.ms == 0, "a restart forgets the last run");
     check(reaches(session, [&] { return session.now.initialized != 0; }) && session.now.ms < 5000, "and runs again");
     check(session.speed() == 10, "at the same speed");
+
+    //=== Brain screen and controller display, from the operator test program ===//
+    const std::filesystem::path operator_program = std::filesystem::path(argv[2]) / "programs_operator.exe";
+    Session screen({operator_program.string(), "--robot", robots + "fire_docs/robot.toml", "--sim",
+                    robots + "ideal_field.toml"});
+    check(reaches(screen, [&] { return screen.shows_screen && screen.screen[3].text == "Press confirm"; }),
+          "screen text arrives and takes over the brain screen");
+    check(screen.screen[0].large && !screen.screen[3].large, "with its size");
+    check(reaches(screen, [&] { return screen.controller_lines[0] == "Push it" && screen.rumble == "."; }),
+          "controller text and rumbles arrive");
 
     return 0;
 }

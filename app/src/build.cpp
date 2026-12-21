@@ -75,6 +75,21 @@ std::vector<fs::path> sourcesIn(const fs::path &folder) {
     return sources;
 }
 
+// The team's code sees the template's headers and fire_sysid gets built from fire_sim's, so they must agree
+void checkSysidHeaders(const fs::path &project, const fs::path &home) {
+    const std::pair<fs::path, fs::path> headers[] = {
+        {project / "include" / "fire_sysid.hpp", home / "sysid" / "include" / "fire_sysid.hpp"},
+        {project / "include" / "fire" / "robot_config.hpp", home / "model" / "include" / "fire" / "robot_config.hpp"}};
+
+    for (const auto &[theirs, ours] : headers) {
+        if (!fs::exists(theirs) || readFile(theirs) != readFile(ours)) {
+            throw std::runtime_error(text(theirs) + " doesn't match this fire_sim's fire_sysid, which builds in place "
+                                                    "of firmware/fire_sysid.a. Apply the fire_sysid template that "
+                                                    "comes with this fire_sim");
+        }
+    }
+}
+
 fs::path beside(const fs::path &object, const char *extension) {
     fs::path path = object;
     path += extension;
@@ -333,6 +348,24 @@ fs::path buildProject(const BuildSettings &settings) {
     for (const char *folder : {"model", "config", "world"}) {
         for (const fs::path &source : sourcesIn(settings.home / folder / "src")) {
             add(runtime_objects, source, fs::path("runtime") / folder / source.filename(), "gnu++26", shared_flags);
+        }
+    }
+
+    //=== fire_sysid, from fire_sim's own source in place of the brain's library ===//
+    if (fs::exists(project / "firmware" / "fire_sysid.a")) {
+        checkSysidHeaders(project, settings.home);
+
+        std::vector<std::string> sysid_flags = shared_flags;
+        sysid_flags.insert(sysid_flags.end(), {"-I" + text(settings.home / "log" / "include"),
+                                               "-I" + text(settings.home / "sysid" / "include")});
+
+        for (const char *folder : {"log/src", "sysid/src", "sysid/pros"}) {
+            const fs::path from = settings.home / fs::path(folder);
+            const std::string name = from.parent_path().filename().string() + "_" + from.filename().string();
+            const fs::path to = fs::path("runtime") / name;
+            for (const fs::path &source : sourcesIn(from)) {
+                add(runtime_objects, source, to / source.filename(), "gnu++26", sysid_flags);
+            }
         }
     }
 

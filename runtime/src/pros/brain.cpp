@@ -111,7 +111,7 @@ std::int32_t controller_get_digital(controller_id_e_t id, controller_digital_e_t
         return PROS_ERR;
     }
 
-    return validButton(button) && listening(id) && Simulation::get().controller.buttons[index(button)];
+    return validButton(button) && listening(id) && Simulation::get().button(index(button));
 }
 
 std::int32_t controller_get_digital_new_press(controller_id_e_t id, controller_digital_e_t button) {
@@ -145,7 +145,7 @@ std::int32_t controller_set_text(controller_id_e_t id, std::uint8_t line, std::u
         return PROS_ERR;
     }
 
-    Simulation::get().event("controller line " + std::to_string(line) + ": " + std::string(text).substr(0, kMaxText));
+    Simulation::get().controllerText(line, std::string(text).substr(0, kMaxText));
 
     return 1;
 }

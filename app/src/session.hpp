@@ -19,6 +19,11 @@ struct Series {
     void add(double t, double v);
 };
 
+struct ScreenLine {
+    std::string text;
+    bool large = false;
+};
+
 struct EventLine {
     double time = 0; // s
     std::string text;
@@ -54,6 +59,11 @@ class Session {
 
     link::State now;
     std::array<std::string, 8> lcd;
+    std::array<ScreenLine, link::kScreenLines> screen;
+    bool shows_screen = false; // The brain screen shows what was written last: LLEMU or pros::screen
+    std::array<std::string, 3> controller_lines;
+    std::string rumble;     // Its last pattern
+    double rumble_time = 0; // s
     std::deque<EventLine> events;
     std::deque<link::Pose> trail, code_trail;
     Series forward, yaw_rate, battery, current, position_error, heading_error; // SI, with the heading in degrees

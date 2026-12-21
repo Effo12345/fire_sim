@@ -24,6 +24,23 @@ namespace fire_sim {
 namespace {
 constexpr double kTickSeconds = 0.001;
 constexpr int kTelemetryPeriod = 10; // ms. VEX runs the motor firmware loop at 10 ms
+
+// The hand of fire_sim::push. A slow walk that stops gently, as asked by fire_sysid's routine. Chosen, not measured
+constexpr double kPushSpeed = 0.4;            // m/s at most
+constexpr double kPushTurnRate = 1.0;         // rad/s at most
+constexpr double kPushMinTime = 0.5;          // s for the shortest push
+constexpr double kPushStiffness = 400;        // 1/s^2, times mass or inertia
+constexpr double kPushDamping = 40;           // 1/s
+constexpr double kPushIntegral = 2000;        // 1/s^3
+constexpr double kPushIntegralLimit = 0.01;   // m s or rad s, so the hand doesn't wind up
+constexpr double kPushForce = 200;            // N, about what one arm pushes
+constexpr double kPushMoment = 40;            // N m
+constexpr double kPushTolerance = 0.5e-3;     // m from the target to let go
+constexpr double kPushTurnTolerance = 0.5e-3; // rad
+constexpr double kPushRestSpeed = 1e-3;       // m/s, below which the robot counts as resting
+constexpr double kPushRestTurnRate = 2e-3;    // rad/s
+constexpr std::uint32_t kPushSettle = 200;    // ms at rest there first
+constexpr double kPushGiveUp = 5;             // s after the path ends
 constexpr int kTracePeriod = 10;     // ms
 
 // Motors on one side pushing against each other for this long isn't a passing transient
@@ -501,6 +518,8 @@ void Simulation::tick(std::uint64_t ms) {
         sample(ms_);
     }
 
+    showScreen();
+
     if (link_) {
         followViewer();
     }
@@ -532,7 +551,7 @@ void Simulation::stepMotors(double dt) {
     }
 
     checkFighting(inputs);
-    plant_.step({inputs.data(), setup_.config.motor_count}, {}, dt);
+    plant_.step({inputs.data(), setup_.config.motor_count}, pushWrench(), dt);
     world_.collide(plant_, setup_.config, dt);
     distance_ += std::abs(plant_.state().vx) * dt;
 
@@ -747,6 +766,172 @@ void Simulation::place(const fire::Pose &pose) {
     turned_by_hand_ += std::remainder(pose.yaw - s.pose.yaw, 2 * std::numbers::pi);
 
     plant_.reset(pose);
+}
+
+//================================= Operator ================================//
+
+bool Simulation::button(std::size_t index) const {
+    return controller.buttons[index] || held_[index] || ms_ < pressed_until_[index];
+}
+
+void Simulation::hold(std::size_t button, bool down) {
+    held_[button] = down;
+}
+
+void Simulation::press(std::size_t button, std::uint32_t ms) {
+    pressed_until_[button] = ms_ + ms;
+}
+
+void Simulation::push(const fire::Pose &target) {
+    const fire::Pose &now = plant_.state().pose;
+
+    // The plant doesn't wrap yaw, so the hand takes the short way round
+    startPush({target.x, target.y, now.yaw + std::remainder(target.yaw - now.yaw, 2 * std::numbers::pi)});
+}
+
+void Simulation::pushBy(double forward, double left, double turn) {
+    const fire::Pose &now = plant_.state().pose;
+    const double c = std::cos(now.yaw), s = std::sin(now.yaw);
+
+    startPush({now.x + c * forward - s * left, now.y + s * forward + c * left, now.yaw + turn}); // Whole turns too
+}
+
+void Simulation::startPush(const fire::Pose &to) {
+    const fire::Pose &now = plant_.state().pose;
+    Push next;
+    next.from = now;
+    next.to = to;
+    next.start = ms_;
+
+    // A minimum-jerk path peaks at 1.875 times its mean speed
+    const double distance = std::hypot(to.x - now.x, to.y - now.y);
+    const double turn = std::abs(to.yaw - now.yaw);
+    next.duration = std::max({kPushMinTime, 1.875 * distance / kPushSpeed, 1.875 * turn / kPushTurnRate});
+    push_ = next;
+
+    char text[96];
+    std::snprintf(text, sizeof text, "push to %.5f, %.5f m, %.4f deg", to.x, to.y, to.yaw * 180 / std::numbers::pi);
+    event(text);
+}
+
+// Follows the path with a stiff spring and damper on the robot's own mass and inertia, then lets go once it rests
+fire::Wrench Simulation::pushWrench() {
+    if (!push_) {
+        return {};
+    }
+
+    Push &p = *push_;
+    const fire::PlantState &state = plant_.state();
+    const fire::Parameters &parameters = setup_.config.parameters;
+    const double mass = parameters.mass.value, inertia = parameters.yaw_inertia.value;
+
+    // Minimum-jerk progress along the path, and its rate
+    const double elapsed = static_cast<double>(ms_ - p.start) * 1e-3;
+    const double tau = std::min(1.0, elapsed / p.duration);
+    const double progress = tau * tau * tau * (10 + tau * (-15 + 6 * tau));
+    const double rate = elapsed < p.duration ? 30 * tau * tau * (1 - tau) * (1 - tau) / p.duration : 0;
+
+    const double c = std::cos(state.pose.yaw), s = std::sin(state.pose.yaw);
+    const double have[3][2] = {{state.pose.x, c * state.vx - s * state.vy},
+                               {state.pose.y, s * state.vx + c * state.vy},
+                               {state.pose.yaw, state.w}};
+    const double from[3] = {p.from.x, p.from.y, p.from.yaw}, to[3] = {p.to.x, p.to.y, p.to.yaw};
+    const double scale[3] = {mass, mass, inertia}, most[3] = {kPushForce, kPushForce, kPushMoment};
+
+    double effort[3];
+    double error[3];
+    for (std::size_t i = 0; i < 3; ++i) {
+        const double want = from[i] + (to[i] - from[i]) * progress;
+        const double speed = (to[i] - from[i]) * rate;
+        error[i] = want - have[i][0];
+
+        p.integral[i] = std::clamp(p.integral[i] + error[i] * kTickSeconds, -kPushIntegralLimit, kPushIntegralLimit);
+        const double push = kPushStiffness * error[i] + kPushDamping * (speed - have[i][1]) +
+                            kPushIntegral * p.integral[i];
+        effort[i] = std::clamp(scale[i] * push, -most[i], most[i]);
+    }
+
+    const bool resting = std::hypot(error[0], error[1]) < kPushTolerance && std::abs(error[2]) < kPushTurnTolerance &&
+                         std::hypot(state.vx, state.vy) < kPushRestSpeed && std::abs(state.w) < kPushRestTurnRate;
+    p.settled = elapsed >= p.duration && resting ? p.settled + 1 : 0;
+
+    if (p.settled >= kPushSettle) {
+        push_.reset();
+        event("push done");
+
+        return {};
+    }
+
+    if (elapsed > p.duration + kPushGiveUp) {
+        char text[96];
+        std::snprintf(text, sizeof text, "push gave up %.1f mm and %.2f deg short. Something holds the robot",
+                      std::hypot(error[0], error[1]) * 1000, error[2] * 180 / std::numbers::pi);
+        push_.reset();
+        event(text);
+
+        return {};
+    }
+
+    return {effort[0], effort[1], effort[2]};
+}
+
+//=========================== Screen and controller =========================//
+
+void Simulation::screenPrint(int line, bool large, const std::string &text) {
+    if (line >= 0 && static_cast<std::size_t>(line) < link::kScreenLines) {
+        screen_[static_cast<std::size_t>(line)] = {text, large};
+    }
+}
+
+void Simulation::screenErase() {
+    screen_ = {};
+}
+
+std::string Simulation::screenText() const {
+    std::string text;
+    std::size_t blank = 0;
+
+    for (const ScreenLine &line : screen_) {
+        if (line.text.empty()) {
+            ++blank;
+            continue;
+        }
+
+        text += std::string(blank + (text.empty() ? 0 : 1), '\n') + line.text;
+        blank = 0;
+    }
+
+    return text;
+}
+
+// Once a tick, so that erasing and printing the same text again shows nothing
+void Simulation::showScreen() {
+    if (screen_ == screen_shown_) {
+        return;
+    }
+
+    ++screen_revision_;
+    for (std::size_t i = 0; i < link::kScreenLines; ++i) {
+        if (screen_[i] == screen_shown_[i]) {
+            continue;
+        }
+
+        event("screen line " + std::to_string(i) + ": " + screen_[i].text);
+        if (link_) {
+            link_->send(link::Kind::Screen, link::ScreenLine{static_cast<std::uint32_t>(i), screen_[i].large},
+                        screen_[i].text);
+        }
+    }
+
+    screen_shown_ = screen_;
+}
+
+void Simulation::controllerText(int line, const std::string &text) {
+    event("controller line " + std::to_string(line) + ": " + text);
+
+    if (link_) {
+        link_->send(link::Kind::ControllerText, static_cast<std::uint32_t>(line), text);
+    }
 }
 
 void Simulation::pace() {

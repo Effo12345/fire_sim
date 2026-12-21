@@ -472,13 +472,18 @@ class Viewer {
         const ImVec2 at = ImGui::GetCursorScreenPos();
         ImDrawList *list = ImGui::GetWindowDrawList();
 
-        list->AddRectFilled(at, {at.x + width, at.y + row * 8 + 8}, IM_COL32(90, 130, 25, 255), 3);
-        list->PushClipRect(at, {at.x + width, at.y + row * 8 + 8}, true);
-        for (std::size_t i = 0; i < session_.lcd.size(); ++i) {
-            list->AddText({at.x + 6, at.y + 4 + row * float(i)}, IM_COL32(10, 15, 5, 255), session_.lcd[i].c_str());
+        if (session_.shows_screen) {
+            drawScreen(at, width);
+        } else {
+            list->AddRectFilled(at, {at.x + width, at.y + row * 8 + 8}, IM_COL32(90, 130, 25, 255), 3);
+            list->PushClipRect(at, {at.x + width, at.y + row * 8 + 8}, true);
+            for (std::size_t i = 0; i < session_.lcd.size(); ++i) {
+                list->AddText({at.x + 6, at.y + 4 + row * float(i)}, IM_COL32(10, 15, 5, 255),
+                              session_.lcd[i].c_str());
+            }
+            list->PopClipRect();
+            ImGui::Dummy({width, row * 8 + 8});
         }
-        list->PopClipRect();
-        ImGui::Dummy({width, row * 8 + 8});
 
         constexpr std::uint8_t kBits[] = {4, 2, 1};
         constexpr const char *kNames[] = {"Left", "Center", "Right"};
@@ -497,8 +502,49 @@ class Viewer {
         }
     }
 
+    // pros::screen text, on the brain's 480 by 240 screen
+    void drawScreen(const ImVec2 &at, float width) {
+        const float height = width / 2, row = height / float(link::kScreenLines);
+        ImDrawList *list = ImGui::GetWindowDrawList();
+
+        list->AddRectFilled(at, {at.x + width, at.y + height}, IM_COL32(0, 0, 0, 255), 3);
+        list->PushClipRect(at, {at.x + width, at.y + height}, true);
+        for (std::size_t i = 0; i < session_.screen.size(); ++i) {
+            const ScreenLine &line = session_.screen[i];
+            const float size = std::min(row, ImGui::GetFontSize()) * (line.large ? 1.6f : 1);
+            list->AddText(ImGui::GetFont(), size, {at.x + 4, at.y + row * float(i)}, IM_COL32(255, 255, 255, 255),
+                          line.text.c_str());
+        }
+        list->PopClipRect();
+        ImGui::Dummy({width, height});
+    }
+
+    // The controller's own screen: three lines, and a moment's notice of each rumble
+    void drawControllerText() {
+        constexpr double kRumbleShown = 1.5; // s
+
+        const float width = ImGui::GetContentRegionAvail().x, row = ImGui::GetTextLineHeightWithSpacing();
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImDrawList *list = ImGui::GetWindowDrawList();
+
+        list->AddRectFilled(at, {at.x + width, at.y + row * 3 + 8}, IM_COL32(25, 30, 40, 255), 3);
+        for (std::size_t i = 0; i < session_.controller_lines.size(); ++i) {
+            list->AddText({at.x + 6, at.y + 4 + row * float(i)}, IM_COL32(220, 230, 255, 255),
+                          session_.controller_lines[i].c_str());
+        }
+
+        const double since = double(session_.now.ms) / 1000 - session_.rumble_time;
+        if (!session_.rumble.empty() && since >= 0 && since < kRumbleShown) {
+            const std::string text = "rumble " + session_.rumble;
+            const float size = ImGui::CalcTextSize(text.c_str()).x;
+            list->AddText({at.x + width - size - 6, at.y + 4}, IM_COL32(255, 190, 60, 255), text.c_str());
+        }
+        ImGui::Dummy({width, row * 3 + 8});
+    }
+
     void drawController() {
         ImGui::SeparatorText(("Controller: " + driver_.source).c_str());
+        drawControllerText();
         const link::Controller &c = driver_.controller;
         const float size = 64 * window_.scale, gap = ImGui::GetStyle().ItemSpacing.x;
         ImDrawList *list = ImGui::GetWindowDrawList();

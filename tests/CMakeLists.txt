@@ -52,7 +52,8 @@ add_test(NAME symbols
 add_executable(session_test session_test.cpp)
 target_link_libraries(session_test PRIVATE fire_sim_app)
 target_compile_definitions(session_test PRIVATE FIRE_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-add_test(NAME session COMMAND session_test ${CMAKE_CURRENT_BINARY_DIR}/programs/template/.fire_sim/native)
+add_test(NAME session COMMAND session_test ${CMAKE_CURRENT_BINARY_DIR}/programs/template/.fire_sim/native
+  ${CMAKE_CURRENT_BINARY_DIR}/programs)
 set_tests_properties(session PROPERTIES FIXTURES_REQUIRED built_template)
 
 # The mouse and keyboard, without a window

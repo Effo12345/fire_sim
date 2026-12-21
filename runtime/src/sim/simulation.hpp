@@ -75,6 +75,8 @@ class Simulation {
     Encoder *adiEncoder(int expander, int top); // Smart port, 0 for the brain, and the upper port from 0
 
     ControllerState controller;
+    bool button(std::size_t index) const; // From the controller, or held by the code through fire_sim.hpp
+
     const fire::Plant &plant() const {
         return plant_;
     }
@@ -98,6 +100,24 @@ class Simulation {
         return lcd_buttons_;
     }
 
+    //=== Operator, through fire_sim.hpp ===//
+    void hold(std::size_t button, bool down);
+    void press(std::size_t button, std::uint32_t ms);
+    void push(const fire::Pose &target); // Contract frame
+    void pushBy(double forward, double left, double turn);
+    bool pushing() const {
+        return push_.has_value();
+    }
+
+    //=== Brain screen and controller display ===//
+    void screenPrint(int line, bool large, const std::string &text);
+    void screenErase();
+    std::string screenText() const;
+    std::uint32_t screenRevision() const {
+        return screen_revision_;
+    }
+    void controllerText(int line, const std::string &text); // Line 3 is the rumble pattern
+
     //=== Output ===//
     void lcd(int line, const std::string &text);
     void event(const std::string &text);
@@ -115,6 +135,22 @@ class Simulation {
         bool checked = false;
     };
 
+    // A hand pushing the robot along a smooth path to a pose, through the plant
+    struct Push {
+        fire::Pose from, to;
+        std::uint64_t start = 0;   // ms
+        double duration = 0;       // s
+        double integral[3] = {};   // Of the error, to beat friction
+        std::uint32_t settled = 0; // ms spent at the target
+    };
+
+    struct ScreenLine {
+        std::string text;
+        bool large = false;
+
+        bool operator==(const ScreenLine &) const = default;
+    };
+
     explicit Simulation(const Options &options, const fire::config::Robot &setup, const fire::config::Sim &sim);
 
     void followViewer();
@@ -127,6 +163,9 @@ class Simulation {
     Encoder *trackingEncoder(const fire::TrackingWheel &wheel);
     void checkFighting(const std::array<fire::MotorInput, fire::kMaxDriveMotors> &inputs);
     void sample(std::uint64_t ms);
+    void startPush(const fire::Pose &to);
+    fire::Wrench pushWrench();
+    void showScreen();
 
     Options options_;
     fire::config::Robot setup_;
@@ -159,6 +198,13 @@ class Simulation {
     // What the plant forgets when the viewer picks the robot up
     std::array<double, fire::kGroups> shaft_before_{}; // rad
     double turned_by_hand_ = 0;                        // rad
+
+    std::array<bool, kButtonCount> held_{};                   // By the code
+    std::array<std::uint64_t, kButtonCount> pressed_until_{}; // ms
+    std::optional<Push> push_;
+
+    std::array<ScreenLine, link::kScreenLines> screen_, screen_shown_;
+    std::uint32_t screen_revision_ = 0;
 
     std::array<int, fire::kGroups> fighting_{}; // ms
     double distance_ = 0;                       // Driven, m

@@ -380,78 +380,51 @@ int32_t optical_set_integration_time(uint8_t port, double) {
     return onPort<int32_t>(port, E_DEVICE_OPTICAL, "optical sensor", PROS_SUCCESS, PROS_ERR);
 }
 
-//=============================== Brain screen ==============================//
-uint32_t screen_set_pen(uint32_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
-}
-uint32_t screen_set_eraser(uint32_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
-}
-uint32_t screen_get_pen() {
-    return fixed<uint32_t>("brain screen", 0);
-}
-uint32_t screen_get_eraser() {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
-}
-uint32_t screen_erase() {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
-}
+//====================== Brain screen, except its text =======================//
 uint32_t screen_scroll(int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_scroll_area(int16_t, int16_t, int16_t, int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_copy_area(int16_t, int16_t, int16_t, int16_t, uint32_t *, int32_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_draw_pixel(int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_erase_pixel(int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_draw_line(int16_t, int16_t, int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_erase_line(int16_t, int16_t, int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_draw_rect(int16_t, int16_t, int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_erase_rect(int16_t, int16_t, int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_fill_rect(int16_t, int16_t, int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_draw_circle(int16_t, int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_erase_circle(int16_t, int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 uint32_t screen_fill_circle(int16_t, int16_t, int16_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
-}
-uint32_t screen_print(text_format_e_t, const int16_t, const char *, ...) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
-}
-uint32_t screen_print_at(text_format_e_t, const int16_t, const int16_t, const char *, ...) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
-}
-uint32_t screen_vprintf(text_format_e_t, const int16_t, const char *, va_list) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
-}
-uint32_t screen_vprintf_at(text_format_e_t, const int16_t, const int16_t, const char *, va_list) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 screen_touch_status_s_t screen_touch_status() {
-    return fixed<screen_touch_status_s_t>("brain screen", screen_touch_status_s_t{});
+    return fixed<screen_touch_status_s_t>("brain screen's drawing", screen_touch_status_s_t{});
 }
 uint32_t screen_touch_callback(touch_event_cb_fn_t, last_touch_e_t) {
-    return fixed<uint32_t>("brain screen", PROS_SUCCESS);
+    return fixed<uint32_t>("brain screen's drawing", PROS_SUCCESS);
 }
 
 //============================== Vision sensor ==============================//

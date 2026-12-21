@@ -9,8 +9,9 @@
 
 namespace fire_sim::link {
 
-inline constexpr std::uint32_t kVersion = 1;
+inline constexpr std::uint32_t kVersion = 2;
 inline constexpr std::size_t kPorts = 22; // By port, 0 unused
+inline constexpr std::size_t kScreenLines = 12; // Of text on the brain's 240 px tall screen, 20 px each
 
 enum class Kind : std::uint32_t {
     // From the program
@@ -20,6 +21,8 @@ enum class Kind : std::uint32_t {
     Event, // Time, then the text
     Plot,
     Finished, // Exit code, then the reason
+    Screen,         // ScreenLine, then its text
+    ControllerText, // Line, then its text. Line 3 is the rumble pattern
 
     // From the viewer
     Controller,
@@ -63,6 +66,11 @@ struct State {
     std::uint32_t unused = 0;
     std::array<std::int32_t, kPorts> distance{}; // mm, -1 without a ready sensor
     std::array<Motor, kPorts> motors{};
+};
+
+struct ScreenLine {
+    std::uint32_t line = 0;
+    std::uint32_t large = 0;
 };
 
 struct Controller {

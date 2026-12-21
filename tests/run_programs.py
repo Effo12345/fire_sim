@@ -11,6 +11,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -173,6 +174,44 @@ def check_template_wiring(trace, result, output):
     expect(any("cartridge" in warning for warning in result["warnings"]), "no warning about the cartridge")
 
 
+def check_operator(trace, result, output):
+    rows = [line.split(",") for line in trace.splitlines()]
+    truth = {int(row[1]): [float(v) for v in row[2:5]] for row in rows if row[0] == "state"}
+    def at_target(ms, target):
+        x, y, yaw = truth[ms]
+        expect(math.dist((x, y), target[:2]) < 1.5e-3, f"{math.dist((x, y), target[:2]) * 1000:.2f} mm off at {ms} ms")
+        expect(abs(yaw - target[2]) < math.radians(0.1), f"{math.degrees(yaw - target[2]):.3f} deg off at {ms} ms")
+
+    target = None
+    done = []
+    gave_up = []
+    for ms, text in events(trace):
+        if "gave up" in text:
+            gave_up.append(text)
+        elif text.startswith("push to "):
+            x, y, yaw = map(float, re.findall(r"-?[\d.]+", text))
+            target = (x, y, math.radians(yaw))
+        elif text == "push done":
+            done.append(int(ms) // 10 * 10 + 10)
+            at_target(done[-1], target)
+
+    # Let go and left alone, the robot stays there
+    expect(len(done) == 3, f"{len(done)} pushes finished, expected 3")
+    expect(len(gave_up) == 1, f"gave up {len(gave_up)} times, expected once at the end")
+    x, y, yaw = truth[done[-1] + 300]
+    expect(math.dist((x, y), (0, 0)) < 1.5e-3 and abs(yaw) < math.radians(0.1), "not back at the start")
+    texts = [text for _, text in events(trace)]
+    expect("screen line 3: Press confirm" in texts, "the screen text is missing")
+    expect("controller line 0: Push it" in texts, "the controller text is missing")
+    expect(result["warnings"] == [], f"warnings: {result['warnings']}")
+
+
+def check_sysid(trace, result, output):
+    # The prompt's words are fire_sysid's to change
+    expect(any(text.startswith("screen line 0: ") for _, text in events(trace)), "no first prompt")
+    expect(result["warnings"] == [], f"warnings: {result['warnings']}")
+
+
 # Name: sources, arguments, expected exit code, extra check
 CASES = {
     "tasks": (PROGRAMS / "tasks", ["--time", "60"], 0, None),
@@ -181,6 +220,9 @@ CASES = {
     "competition": (PROGRAMS / "competition", ["--mode", "match"], 0, check_competition),
     "callbacks": (PROGRAMS / "callbacks", ["--mode", "auton", "--time", "1"], 0, check_callbacks),
     "motors": (PROGRAMS / "motors", ["--time", "120"], 0, None),
+    "operator": (PROGRAMS / "operator", ["--sim", str(TESTS / "robots" / "ideal_field.toml"), "--time", "60"], 0,
+                 check_operator),
+    "sysid": (PROGRAMS / "sysid", ["--time", "60"], 0, check_sysid),
     "macro": (PROGRAMS / "macro", [], 0, check_macro),
     "stuck": (PROGRAMS / "stuck", ["--watchdog", "1"], 3, check_stuck),
     "endless_init": (PROGRAMS / "endless_init", [], 4, check_endless_init),
@@ -233,6 +275,39 @@ def build_2022(fire_sim, work, template):
                              cwd=project, env=environment, capture_output=True, text=True)
     if patched.returncode != 0:
         print(patched.stdout + patched.stderr)
+        return None
+
+    return build(fire_sim, project)
+
+
+def build_sysid(fire_sim, work, template):
+    """A project with the fire_sysid template applied. Its ARM library is a stand-in, since fire_sim builds its own."""
+    project = work / "sysid"
+    shutil.rmtree(project, ignore_errors=True)
+    shutil.copytree(template, project)
+    shutil.rmtree(project / "src")
+    shutil.copytree(PROGRAMS / "sysid", project / "src")
+    shutil.copy(PROGRAMS / "check.hpp", project / "src")
+    (project / "firmware").mkdir(exist_ok=True)
+    (project / "firmware" / "fire_sysid.a").write_bytes(b"!<arch>\n")
+    (project / "include" / "fire").mkdir(exist_ok=True)
+    shutil.copy(TESTS.parent / "sysid" / "include" / "fire_sysid.hpp", project / "include")
+    header = project / "include" / "fire" / "robot_config.hpp"
+    shutil.copy(TESTS.parent / "model" / "include" / "fire" / "robot_config.hpp", header)
+
+    made = subprocess.run([fire_sim, "robot-header", "--project", str(project), "--robot", str(FIRE_DOCS)],
+                          capture_output=True, text=True)
+    if made.returncode != 0:
+        print(made.stdout + made.stderr)
+        return None
+
+    # A template from another fire_sysid is refused before anything compiles
+    original = header.read_bytes()
+    header.write_bytes(original + b"// another version\n")
+    refused = subprocess.run([fire_sim, "build", "--project", str(project)], capture_output=True, text=True)
+    header.write_bytes(original)
+    if refused.returncode == 0 or "doesn't match this fire_sim's fire_sysid" not in refused.stdout + refused.stderr:
+        print("a changed fire_sysid header was not refused:\n" + refused.stdout + refused.stderr)
         return None
 
     return build(fire_sim, project)
@@ -297,6 +372,8 @@ def main():
                 programs[sources] = build(fire_sim, untouched)
             elif sources == ROBOT_2022:
                 programs[sources] = build_2022(fire_sim, work, template)
+            elif sources == PROGRAMS / "sysid":
+                programs[sources] = build_sysid(fire_sim, work, template)
             else:
                 programs[sources] = build_in_shared_project(fire_sim, work, sources)
 

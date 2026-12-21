@@ -64,6 +64,11 @@ void Session::stop(const std::string &why) {
 void Session::forget() {
     now = {};
     lcd = {};
+    screen = {};
+    shows_screen = false;
+    controller_lines = {};
+    rumble.clear();
+    rumble_time = 0;
     events.clear();
     trail.clear();
     code_trail.clear();
@@ -123,6 +128,27 @@ void Session::take(const link::Message &message) {
     case link::Kind::Lcd:
         if (message.read(number) && number < lcd.size()) {
             lcd[number] = message.text<std::uint32_t>();
+            shows_screen = false;
+        }
+        break;
+    case link::Kind::Screen: {
+        link::ScreenLine line;
+        if (message.read(line) && line.line < screen.size()) {
+            screen[line.line] = {message.text<link::ScreenLine>(), line.large != 0};
+            shows_screen = true;
+        }
+        break;
+    }
+    case link::Kind::ControllerText:
+        if (!message.read(number)) {
+            break;
+        }
+
+        if (number < controller_lines.size()) {
+            controller_lines[number] = message.text<std::uint32_t>();
+        } else if (number == controller_lines.size()) {
+            rumble = message.text<std::uint32_t>();
+            rumble_time = double(now.ms) / 1000;
         }
         break;
     case link::Kind::Event: {
