@@ -70,9 +70,11 @@ enable_testing()
 set(FIRE_MODEL_TESTS ON)
 set(FIRE_LOG_TESTS ON)
 set(FIRE_SYSID_TESTS ON)
+set(FIRE_MPC_TESTS ON)
 add_subdirectory(model)
 add_subdirectory(log)
 add_subdirectory(sysid)
+add_subdirectory(mpc)
 
 set(TOMLPLUSPLUS_DIR "${PROJECT_SOURCE_DIR}/.cache/tomlplusplus/tomlplusplus-3.4.0" CACHE PATH
   "toml++ source, from tools/fetch.py")
