@@ -3,6 +3,7 @@
 
 #include "fire/plant.hpp"
 #include "fire/prediction.hpp"
+#include "fire/skid.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -123,6 +124,53 @@ void replay(const Dataset &data, const RobotConfig &config, Engine engine, const
             now.value[kRightAmps] = std::abs(sides[kRightGroup].current);
 
             // Trapezoid, as the model integrates its own position
+            if (i > 0) {
+                const auto &last = path[i - 1];
+                for (const std::size_t c : {kAlong, kAcross, kTurned, kLeftTurned, kRightTurned}) {
+                    now.value[c] = last.value[c] + 0.5 * (t - last.t) * (last.rate[c] + now.rate[c]);
+                }
+            }
+
+            if (pose != nullptr) {
+                (*pose)[i] = {s.x, s.y, s.yaw};
+            }
+            s = after;
+        }
+    } else if (engine == Engine::Skid) {
+        const SkidModel<double> model(config, temperature, battery);
+        SkidState<double> s{0, 0, 0, start.v, start.w, start.vy, 0, 0};
+        model.roll(s);
+        for (std::size_t i = 0; i < rows; ++i) {
+            const std::size_t k = window.begin + i;
+            const double t = data.t[k];
+            const double next = k + 1 < data.t.size() ? data.t[k + 1] : t + 0.01;
+            const double left = commanded(data, kLeftGroup, k, t - delay, next - delay);
+            const double right = commanded(data, kRightGroup, k, t - delay, next - delay);
+
+            std::array<SideLoad<double>, kGroups> sides;
+            auto after = s;
+            if (i + 1 < rows) {
+                sides = model.sides(s, left, right);
+
+                // Steps end where the delayed command changes, as an MPC's commands change only between its steps
+                for (double from = t; from < next - 1e-9;) {
+                    const double to = std::min(next, nextChange(data, k + 1, from - delay) + delay);
+                    const double l = commanded(data, kLeftGroup, k, from - delay, to - delay);
+                    const double r = commanded(data, kRightGroup, k, from - delay, to - delay);
+                    after = model.step(after, l, r, std::max(to - from, 1e-9));
+                    from = to;
+                }
+            } else {
+                sides = model.sides(s, left, right);
+            }
+
+            auto &now = path[i];
+            now.t = t;
+            now.rate = {s.v, s.vy, s.w, s.w, s.left, s.right, 0, 0};
+            now.value[kAngle] = s.yaw;
+            now.value[kLeftAmps] = std::abs(sides[kLeftGroup].current);
+            now.value[kRightAmps] = std::abs(sides[kRightGroup].current);
+
             if (i > 0) {
                 const auto &last = path[i - 1];
                 for (const std::size_t c : {kAlong, kAcross, kTurned, kLeftTurned, kRightTurned}) {

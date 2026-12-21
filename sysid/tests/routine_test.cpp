@@ -8,6 +8,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <string>
+#include <tuple>
 #include <vector>
 
 namespace fire {
@@ -44,10 +46,11 @@ struct Drive {
     }
 };
 
-class Routine : public ::testing::TestWithParam<bool> {};
+// The 6-state model misses the traction robot's holdout heading (1.56 deg), a known failure kept visible
+class Routine : public ::testing::TestWithParam<std::tuple<bool, sysid::Engine>> {};
 
 TEST_P(Routine, IdentifiesTheRobotInsideTheArea) {
-    const bool traction = GetParam();
+    const auto [traction, engine] = GetParam();
     const auto truth = hidden(traction), prior = testing::makeRobot({.traction_center = traction});
     Drive drive;
     testing::FakeRobot robot(truth, drive.plan.taped_distance);
@@ -63,6 +66,7 @@ TEST_P(Routine, IdentifiesTheRobotInsideTheArea) {
     ASSERT_EQ(data.error, "");
     sysid::FitOptions options;
     options.quick = true;
+    options.engine = engine;
     const auto r = sysid::fit(data, prior, options);
     ASSERT_EQ(r.error, "");
 
@@ -74,8 +78,13 @@ TEST_P(Routine, IdentifiesTheRobotInsideTheArea) {
     EXPECT_LT(r.holdout.heading * 57.2958, 1.5);
 }
 
-INSTANTIATE_TEST_SUITE_P(Robots, Routine, ::testing::Bool(),
-                         [](const auto &info) { return std::string(info.param ? "Traction" : "Omni"); });
+INSTANTIATE_TEST_SUITE_P(Robots, Routine,
+                         ::testing::Combine(::testing::Bool(),
+                                            ::testing::Values(sysid::Engine::Prediction, sysid::Engine::Skid)),
+                         [](const auto &info) {
+                             return std::string(std::get<0>(info.param) ? "Traction" : "Omni") +
+                                    (std::get<1>(info.param) == sysid::Engine::Skid ? "Skid" : "");
+                         });
 
 TEST(RoutineTrouble, NamesAMotorThatTurnsBackward) {
     const auto config = testing::makeRobot();

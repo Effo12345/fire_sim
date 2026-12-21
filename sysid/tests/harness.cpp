@@ -156,8 +156,8 @@ std::vector<std::uint8_t> recordRoutine(const RobotConfig &truth, const HarnessO
         }
     }
 
-    // The prediction model can't coast, so its robot brakes instead
-    if (options.engine == sysid::Engine::Prediction) {
+    // The light models can't coast, so their robot brakes instead
+    if (options.engine != sysid::Engine::Plant) {
         for (auto &volts : d.volts) {
             for (auto &v : volts) {
                 v = std::isnan(v) ? 0 : v;
