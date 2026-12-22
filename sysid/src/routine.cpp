@@ -1,5 +1,7 @@
 #include "routine.hpp"
 
+#include "fire/prediction.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -116,10 +118,15 @@ struct Leg {
     double seconds = 0;
     double left = 0, right = 0;
     double left_end = 0, right_end = 0;
+    bool limited = false; // Kept inside the prior model's limits, as the MPC drives
 };
 
 Leg hold(double seconds, double left, double right) {
     return {seconds, left, right, left, right};
+}
+
+Leg limited(double seconds, double left, double right) {
+    return {seconds, left, right, left, right, true};
 }
 
 struct Place {
@@ -129,7 +136,7 @@ struct Place {
 class Routine {
   public:
     Routine(Io &io, const RobotConfig &config, const Plan &plan, std::span<std::uint8_t> buffer)
-        : io_(io), config_(config), plan_(plan), recorder_(config, buffer) {}
+        : io_(io), config_(config), plan_(plan), recorder_(config, buffer), model_(config) {}
 
     Outcome run(std::string_view robot_toml, const char *source) {
         if (ready() && begin(robot_toml, source)) {
@@ -517,8 +524,15 @@ class Routine {
                     driven += driving ? kPeriod : 0;
 
                     const double share = double(i) / ticks;
-                    if (!step(leg.left + share * (leg.left_end - leg.left),
-                              leg.right + share * (leg.right_end - leg.right))) {
+                    double left = leg.left + share * (leg.left_end - leg.left);
+                    double right = leg.right + share * (leg.right_end - leg.right);
+                    if (leg.limited) {
+                        const auto l = model_.limits({0, 0, 0, speed_, spin_, slide_});
+                        left = std::clamp(left, l.side[0].voltage_min, l.side[0].voltage_max);
+                        right = std::clamp(right, l.side[1].voltage_min, l.side[1].voltage_max);
+                    }
+
+                    if (!step(left, right)) {
                         recording_ = false;
                         return false;
                     }
@@ -570,8 +584,9 @@ class Routine {
             const double yaw = turned_;
             recording_ = true;
             recorder_.event(now_.t_us, kStageBegin, static_cast<int>(Stage::Preflight));
+            // 5 V still turns a robot with 0.5 N m of shaft friction a side well past the threshold; 3.5 V barely did
             for (int i = 0; i < 35; ++i) {
-                if (!step(side == kLeftGroup ? 3.5 : 0, side == kRightGroup ? 3.5 : 0)) {
+                if (!step(side == kLeftGroup ? 5 : 0, side == kRightGroup ? 5 : 0)) {
                     recording_ = false;
                     return false;
                 }
@@ -801,14 +816,18 @@ class Routine {
         return true;
     }
 
-    // Never used in the fit, so nothing here repeats an earlier run
+    // Never used in the fit, so nothing here repeats an earlier run. Kept inside the traction limits like the MPC,
+    // since that's where the model gets used
     bool holdout() {
         return record(Stage::Holdout, back(),
-                      {hold(0.7, 6, 6), hold(0.6, 8, 5), hold(0.8, -5, -3), hold(0.7, -3, -6), hold(0.5, 0, 0)}) &&
+                      {limited(0.7, 6, 6), limited(0.6, 8, 5), limited(0.8, -5, -3), limited(0.7, -3, -6),
+                       limited(0.5, 0, 0)}) &&
                record(Stage::Holdout, front(),
-                      {hold(0.7, -5, -7), hold(0.5, -4, 4), hold(0.7, 5, 2), hold(0.7, 2, 5), hold(0.5, 0, 0)}) &&
+                      {limited(0.7, -5, -7), limited(0.5, -4, 4), limited(0.7, 5, 2), limited(0.7, 2, 5),
+                       limited(0.5, 0, 0)}) &&
                record(Stage::Holdout, {},
-                      {hold(0.6, 4, -4), hold(0.8, 3, 7), hold(0.8, -6, -5), hold(0.6, -2, 5), hold(0.5, 0, 0)});
+                      {limited(0.6, 4, -4), limited(0.8, 3, 7), limited(0.8, -6, -5), limited(0.6, -2, 5),
+                       limited(0.5, 0, 0)});
     }
 
     // Works the motors until they are warm, then the ramps and steps again under their own stage
@@ -871,6 +890,7 @@ class Routine {
     const RobotConfig &config_;
     const Plan &plan_;
     Recorder recorder_;
+    const PredictionModel<double> model_; // For limits(), from the prior
     Outcome out_;
 
     int forward_ = -1, sideways_ = -1; // Which tracking wheels
