@@ -1,6 +1,6 @@
 diff -ru a/include/main.h b/include/main.h
---- a/include/main.h	2026-12-21 19:15:33.070464922 -0500
-+++ b/include/main.h	2026-12-21 19:15:33.099984160 -0500
+--- a/include/main.h	2026-12-22 00:09:20.777239835 -0500
++++ b/include/main.h	2026-12-22 00:09:20.812200661 -0500
 @@ -81,15 +81,15 @@
  extern pros::Motor intake;
  
@@ -23,8 +23,8 @@ diff -ru a/include/main.h b/include/main.h
  extern pros::Controller master;
  
 diff -ru a/include/odometry.hpp b/include/odometry.hpp
---- a/include/odometry.hpp	2026-12-21 19:15:33.073663920 -0500
-+++ b/include/odometry.hpp	2026-12-21 19:15:41.495041636 -0500
+--- a/include/odometry.hpp	2026-12-22 00:09:20.780696430 -0500
++++ b/include/odometry.hpp	2026-12-22 00:09:20.841745301 -0500
 @@ -1,5 +1,8 @@
  #include "functions.hpp"
  #include "units.hpp"
@@ -58,9 +58,21 @@ diff -ru a/include/odometry.hpp b/include/odometry.hpp
  }
  
  void set_odom(float x, float y, float a) {
+@@ -208,6 +215,11 @@
+   //===========================================================================
+   //Smooth path
+   curvedPath = path;
++#ifdef FIRE_SIM
++  //Make room for the curvature and velocity stored in [2] below. Writing past a
++  //2-float point corrupts the heap, which Windows catches
++  for(auto &point : curvedPath) point.resize(3);
++#endif
+ 
+   float change = tolerance;
+ 	while(change >= tolerance) {
 diff -ru a/src/define.cpp b/src/define.cpp
---- a/src/define.cpp	2026-12-21 19:15:33.076839461 -0500
-+++ b/src/define.cpp	2026-12-21 19:15:33.100518993 -0500
+--- a/src/define.cpp	2026-12-22 00:09:20.784016941 -0500
++++ b/src/define.cpp	2026-12-22 00:09:20.812536870 -0500
 @@ -32,34 +32,34 @@
  
  
@@ -118,8 +130,8 @@ diff -ru a/src/define.cpp b/src/define.cpp
  //Controller declaration
  Controller master(E_CONTROLLER_MASTER);
 diff -ru a/src/interface.cpp b/src/interface.cpp
---- a/src/interface.cpp	2026-12-21 19:15:33.079944501 -0500
-+++ b/src/interface.cpp	2026-12-21 19:15:33.100788827 -0500
+--- a/src/interface.cpp	2026-12-22 00:09:20.788078621 -0500
++++ b/src/interface.cpp	2026-12-22 00:09:20.812583620 -0500
 @@ -1,192 +1,12 @@
  #include "functions.hpp"
 -#include <map>
