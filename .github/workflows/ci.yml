@@ -11,11 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, tests: -E Level1 -j4, minutes: 45 }
-          - { os: macos-latest, tests: -E Level1 -j4, minutes: 45 }
-          - { os: ubuntu-latest, tests: -E Level1 -j4, minutes: 45 }
-          # The estimator's fits take over an hour of processor time and use every core, so they run once, alone
-          - { os: ubuntu-latest, tests: -R Level1 --timeout 5400, minutes: 150 }
+          - { os: windows-latest, tests: '-E "Level1|Level2.*Plant" -j4', minutes: 45 }
+          - { os: macos-latest, tests: '-E "Level1|Level2.*Plant" -j4', minutes: 45 }
+          - { os: ubuntu-latest, tests: '-E "Level1|Level2.*Plant" -j4', minutes: 45 }
+          # The estimator's fits against the plant take over an hour of processor time and use every core, so they run once, alone
+          - { os: ubuntu-latest, tests: '-R "Level1|Level2.*Plant" --timeout 5400', minutes: 150 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.minutes }}
     defaults:
