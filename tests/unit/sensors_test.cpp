@@ -117,6 +117,24 @@ TEST_CASE("the gyro drifts and jitters unless it is ideal") {
     CHECK(turnedAfterMinute(false, 3) == turnedAfterMinute(false, 3));
 }
 
+TEST_CASE("a heading set to 360 reads 0 at any angle") {
+    fire::config::Sim sim;
+    sim.ideal = true;
+    fire::Imu mount;
+    mount.port = 8;
+    const fire::PlantState still{};
+
+    // turned - (turned - 360) rounds to just under 360 for about one angle in ten
+    for (int i = 0; i < 200; ++i) {
+        Inertial imu(mount, 1, sim);
+        imu.sense(still, 0.037 * i);
+        imu.publish(10);
+
+        imu.setHeading(360);
+        CHECK(imu.heading() == 0);
+    }
+}
+
 TEST_CASE("the GPS reports the point the code's offset names") {
     fire::config::Sim sim;
     sim.ideal = true;

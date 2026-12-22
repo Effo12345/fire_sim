@@ -76,6 +76,11 @@ void Inertial::publish(std::uint64_t now) {
     }
 }
 
+void Inertial::setHeading(double degrees) {
+    // 360 is 0, and kept as 360 it can read back just under 360
+    heading_zero_ = turned_ - wrapped(degrees, 360);
+}
+
 double Inertial::heading() const {
     return wrapped(turned_ - heading_zero_, 360);
 }

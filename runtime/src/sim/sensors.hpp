@@ -79,9 +79,7 @@ class Inertial {
     void setRotation(double degrees) {
         rotation_zero_ = turned_ - degrees;
     }
-    void setHeading(double degrees) {
-        heading_zero_ = turned_ - degrees;
-    }
+    void setHeading(double degrees);
     void setYaw(double degrees) {
         yaw_zero_ = turned_ - degrees;
     }
