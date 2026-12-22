@@ -1,6 +1,6 @@
 diff -ru a/include/main.h b/include/main.h
---- a/include/main.h	2026-12-20 11:55:29.438904000 -0500
-+++ b/include/main.h	2026-12-20 11:55:29.583527938 -0500
+--- a/include/main.h	2026-12-21 19:15:33.070464922 -0500
++++ b/include/main.h	2026-12-21 19:15:33.099984160 -0500
 @@ -81,15 +81,15 @@
  extern pros::Motor intake;
  
@@ -23,9 +23,29 @@ diff -ru a/include/main.h b/include/main.h
  extern pros::Controller master;
  
 diff -ru a/include/odometry.hpp b/include/odometry.hpp
---- a/include/odometry.hpp	2026-12-20 11:55:29.439500000 -0500
-+++ b/include/odometry.hpp	2026-12-20 11:55:29.584290521 -0500
-@@ -102,9 +102,9 @@
+--- a/include/odometry.hpp	2026-12-21 19:15:33.073663920 -0500
++++ b/include/odometry.hpp	2026-12-21 19:15:41.495041636 -0500
+@@ -1,5 +1,8 @@
+ #include "functions.hpp"
+ #include "units.hpp"
++#ifdef FIRE_SIM
++#include "fire_sim.hpp"
++#endif
+ 
+ #ifndef ODOMETRY_HPP
+ #define ODOMETRY_HPP
+@@ -85,6 +88,10 @@
+       pos[0] += offset[0];
+       pos[1] += offset[1];
+       threadProtector_t.give();
++#ifdef FIRE_SIM
++      //Show the code's pose next to the true one in fire_sim
++      fire_sim::reportPose(pos[0], pos[1], heading);
++#endif
+       //printf("x: %G \n y: %G \n a: %G", pos[0], pos[1], heading);
+       std::string output1 = "X: " + std::to_string(pos[0]);
+       std::string output2 = "Y: " + std::to_string(pos[1]);
+@@ -102,9 +109,9 @@
  }
  
  void calibrate_odom() {
@@ -39,8 +59,8 @@ diff -ru a/include/odometry.hpp b/include/odometry.hpp
  
  void set_odom(float x, float y, float a) {
 diff -ru a/src/define.cpp b/src/define.cpp
---- a/src/define.cpp	2026-12-20 11:55:29.432918000 -0500
-+++ b/src/define.cpp	2026-12-20 11:55:29.583086897 -0500
+--- a/src/define.cpp	2026-12-21 19:15:33.076839461 -0500
++++ b/src/define.cpp	2026-12-21 19:15:33.100518993 -0500
 @@ -32,34 +32,34 @@
  
  
@@ -98,8 +118,8 @@ diff -ru a/src/define.cpp b/src/define.cpp
  //Controller declaration
  Controller master(E_CONTROLLER_MASTER);
 diff -ru a/src/interface.cpp b/src/interface.cpp
---- a/src/interface.cpp	2026-12-20 11:55:29.433755000 -0500
-+++ b/src/interface.cpp	2026-12-20 11:55:29.584845687 -0500
+--- a/src/interface.cpp	2026-12-21 19:15:33.079944501 -0500
++++ b/src/interface.cpp	2026-12-21 19:15:33.100788827 -0500
 @@ -1,192 +1,12 @@
  #include "functions.hpp"
 -#include <map>
