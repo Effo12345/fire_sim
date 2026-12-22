@@ -92,7 +92,7 @@ std::string identifiedToml(const FitResult &r, const FitOptions &options, const 
     out += "\n[identified.provenance]\n";
     out += "date = \"" + run + "\"\n";
     out += "fire_sysid = \"0.1.0\"\n";
-    out += "source = \"" + std::string(options.engine == Engine::Prediction ? "brain" : "pc") + "\"\n";
+    out += "source = \"" + std::string(options.engine == Engine::Plant ? "pc" : "brain") + "\"\n";
     out += "motor_temperature = " + number(r.temperature, 3) + "\n";
     out += "battery_voltage = " + number(r.battery_voltage, 4) + "\n";
     if (r.area[0] > 0 && r.area[1] > 0) {

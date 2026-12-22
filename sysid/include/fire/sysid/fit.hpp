@@ -13,7 +13,8 @@
 
 namespace fire::sysid {
 
-enum class Engine : std::uint8_t { Prediction, Plant };
+// Skid: the prediction model with shaft speeds (fire/skid.hpp), experimental and easy to remove
+enum class Engine : std::uint8_t { Prediction, Plant, Skid };
 
 // Sensor noise (one sigma) behind the residual weights. Assumed: none of it is published.
 struct Noise {

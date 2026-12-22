@@ -59,10 +59,17 @@ class BrainIo : public Io {
     BrainIo(const RobotConfig &config, const Options &options) : config_(config), options_(options) {
         for (int i = 0; i < config.motor_count; ++i) {
             const auto port = motorPort(i);
-            saved_[i] = {motor_get_brake_mode(port), motor_get_current_limit(port), motor_get_voltage_limit(port)};
+            saved_[i] = {motor_get_brake_mode(port), motor_get_current_limit(port), motor_get_voltage_limit(port),
+                         motor_get_gearing(port)};
             motor_set_current_limit(port, kFullCurrent);
             motor_set_voltage_limit(port, 0);
             motor_set_brake_mode(port, E_MOTOR_BRAKE_BRAKE);
+
+            // Velocity is reported for the gearset the code set, which the team's code may never have set
+            const float cartridge = config.motors[i].cartridge;
+            motor_set_gearing(port, cartridge > 30   ? E_MOTOR_GEAR_RED
+                                    : cartridge > 10 ? E_MOTOR_GEAR_GREEN
+                                                     : E_MOTOR_GEAR_BLUE);
         }
 
         for (int i = 0; i < config.tracking_count; ++i) {
@@ -86,6 +93,7 @@ class BrainIo : public Io {
             motor_set_brake_mode(port, saved_[i].brake);
             motor_set_current_limit(port, saved_[i].current);
             motor_set_voltage_limit(port, saved_[i].voltage);
+            motor_set_gearing(port, saved_[i].gearing);
         }
     }
 
@@ -190,6 +198,7 @@ class BrainIo : public Io {
     struct Saved {
         motor_brake_mode_e_t brake;
         std::int32_t current, voltage;
+        motor_gearset_e_t gearing;
     };
 
     std::int8_t motorPort(int i) const {

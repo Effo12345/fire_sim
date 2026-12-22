@@ -172,6 +172,48 @@ template <class T, std::size_t N> struct Dual {
         return r;
     }
 
+    // Plain numbers mix in exactly, so a Dual of Duals has no ambiguous products
+    template <class U>
+        requires(std::is_arithmetic_v<U> && !std::is_same_v<U, T>)
+    friend constexpr Dual operator*(U a, const Dual &b) {
+        return T(a) * b;
+    }
+    template <class U>
+        requires(std::is_arithmetic_v<U> && !std::is_same_v<U, T>)
+    friend constexpr Dual operator*(const Dual &a, U b) {
+        return T(b) * a;
+    }
+    template <class U>
+        requires(std::is_arithmetic_v<U> && !std::is_same_v<U, T>)
+    friend constexpr Dual operator+(U a, const Dual &b) {
+        return Dual(T(a)) + b;
+    }
+    template <class U>
+        requires(std::is_arithmetic_v<U> && !std::is_same_v<U, T>)
+    friend constexpr Dual operator+(const Dual &a, U b) {
+        return a + Dual(T(b));
+    }
+    template <class U>
+        requires(std::is_arithmetic_v<U> && !std::is_same_v<U, T>)
+    friend constexpr Dual operator-(U a, const Dual &b) {
+        return Dual(T(a)) - b;
+    }
+    template <class U>
+        requires(std::is_arithmetic_v<U> && !std::is_same_v<U, T>)
+    friend constexpr Dual operator-(const Dual &a, U b) {
+        return a - Dual(T(b));
+    }
+    template <class U>
+        requires(std::is_arithmetic_v<U> && !std::is_same_v<U, T>)
+    friend constexpr Dual operator/(U a, const Dual &b) {
+        return T(a) / b;
+    }
+    template <class U>
+        requires(std::is_arithmetic_v<U> && !std::is_same_v<U, T>)
+    friend constexpr Dual operator/(const Dual &a, U b) {
+        return a / Dual(T(b));
+    }
+
     constexpr Dual &operator+=(const Dual &b) {
         return *this = *this + b;
     }

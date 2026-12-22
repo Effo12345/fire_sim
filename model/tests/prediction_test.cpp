@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <random>
 #include <vector>
 
@@ -187,6 +188,43 @@ TEST(Prediction, JacobiansMatchFiniteDifferences) {
             }
         });
     }
+}
+
+TEST(Prediction, LimitSlopesMatchFiniteDifferences) {
+    int compared = 0, slopes = 0;
+    for (const auto &robot : robots()) {
+        const PredictionModel<double> model(makeRobot(robot));
+        forStates([&](const State &s, double, double) {
+            const auto at = model.limits(s);
+            for (std::size_t c = 0; c < 2; ++c) {
+                const double h = 1e-6;
+                State up = s, down = s;
+                (c == 0 ? up.v : up.w) += h;
+                (c == 0 ? down.v : down.w) -= h;
+                const auto a = model.limits(up), b = model.limits(down);
+
+                for (std::size_t g = 0; g < kGroups; ++g) {
+                    const auto &l = at.side[g];
+                    const std::array<std::array<double, 3>, 3> rows{{
+                        {l.voltage_min_slope[c], a.side[g].voltage_min, b.side[g].voltage_min},
+                        {l.voltage_max_slope[c], a.side[g].voltage_max, b.side[g].voltage_max},
+                        {l.force_slope[c], a.side[g].force, b.side[g].force},
+                    }};
+                    for (const auto &[closed, plus, minus] : rows) {
+                        // A min() or max() switching inside the difference is a kink, not an error
+                        const double numeric = (plus - minus) / (2 * h);
+                        if (std::abs(plus - minus) < 1e-3) {
+                            ASSERT_NEAR(closed, numeric, 1e-5 * (1 + std::abs(numeric))) << "side " << g;
+                            ++compared;
+                            slopes += closed != 0;
+                        }
+                    }
+                }
+            }
+        });
+    }
+    std::printf("  %d slopes compared, %d of them not zero\n", compared, slopes);
+    EXPECT_GT(slopes, compared / 4);
 }
 
 TEST(Prediction, FloatMatchesDoubleOverASecond) {

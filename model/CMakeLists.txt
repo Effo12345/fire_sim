@@ -16,7 +16,7 @@ if(FIRE_MODEL_TESTS)
   include(GoogleTest)
 
   add_executable(fire_model_tests tests/math_test.cpp tests/validate_test.cpp tests/plant_test.cpp
-    tests/prediction_test.cpp)
+    tests/prediction_test.cpp tests/skid_test.cpp)
   target_link_libraries(fire_model_tests PRIVATE fire_model GTest::gtest_main)
   gtest_discover_tests(fire_model_tests)
 endif()

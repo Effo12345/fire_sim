@@ -30,10 +30,13 @@ template <class T> struct Jacobians {
 };
 
 // What the hardware allows at a state. step() rounds these off smoothly; an MPC should stay inside them.
+// Each `*_slope` is that limit's exact derivative in [v, w] at the state, so the limit is about
+// value + slope[0] (v' - v) + slope[1] (w' - w) nearby. The rest depend on neither.
 template <class T> struct SideLimits {
     T voltage_min{}, voltage_max{}; // Supply, current and traction together
     T speed{};                      // m/s at the wheels, the firmware's speed limit
     T force{};                      // N at the floor before the wheels break loose
+    std::array<T, 2> voltage_min_slope{}, voltage_max_slope{}, force_slope{};
 };
 
 template <class T> struct Limits {
@@ -125,6 +128,7 @@ template <class T> class PredictionModel {
     template <class S>
     PredictionState<S> advance(const PredictionState<S> &s, const S &left, const S &right, const T &dt,
                                std::array<SideLoad<S>, kGroups> *now = nullptr) const;
+    template <class S> Limits<S> limitsAt(const S &v, const S &w) const;
 
     std::array<Side, kGroups> sides_{};
     std::array<Wheel, kMaxDriveWheels> wheels_{};
@@ -570,39 +574,60 @@ void PredictionModel<T>::linearize(const PredictionState<T> &s, T left, T right,
 }
 
 template <class T> Limits<T> PredictionModel<T>::limits(const PredictionState<T> &s) const {
+    using D = Dual<T, 2>;
+    const auto at = limitsAt<D>(D::variable(s.v, 0), D::variable(s.w, 1));
+
     Limits<T> out;
-    std::array<T, kGroups> load{};
-    for (int i = 0; i < wheel_count_; ++i) {
-        out.lateral_accel += wheels_[i].lateral_friction * wheels_[i].load / mass_;
-        load[wheels_[i].group] += std::max(T(0), wheels_[i].load + wheels_[i].load_y * s.v * s.w);
+    out.lateral_accel = at.lateral_accel.v;
+    for (std::size_t g = 0; g < kGroups; ++g) {
+        const auto &from = at.side[g];
+        auto &to = out.side[g];
+        to.voltage_min = from.voltage_min.v;
+        to.voltage_max = from.voltage_max.v;
+        to.speed = from.speed.v;
+        to.force = from.force.v;
+        to.voltage_min_slope = from.voltage_min.d;
+        to.voltage_max_slope = from.voltage_max.d;
+        to.force_slope = from.force.d;
     }
+
+    return out;
+}
+
+template <class T> template <class S> Limits<S> PredictionModel<T>::limitsAt(const S &v, const S &w) const {
+    Limits<S> out;
+    std::array<S, kGroups> load{};
+    for (int i = 0; i < wheel_count_; ++i) {
+        out.lateral_accel += S(wheels_[i].lateral_friction * wheels_[i].load / mass_);
+        load[wheels_[i].group] += std::max(S(T(0)), S(wheels_[i].load) + wheels_[i].load_y * v * w);
+    }
+
+    // Sag at full current on both sides, the worst case
+    T full = 0;
+    for (const auto &each : sides_) {
+        for (int i = 0; i < each.motor_count; ++i) {
+            full += each.motors[i].count * each.motors[i].constants.current_limit;
+        }
+    }
+    const S available = S(std::min(T(12), supply_ - battery_resistance_ * full));
 
     for (std::size_t g = 0; g < kGroups; ++g) {
         const auto &side = sides_[g];
-        const T speed = (s.v - side.y * s.w) * side.inverse_radius;
-
-        // Sag at full current on both sides, the worst case
-        T full = 0;
-        for (const auto &each : sides_) {
-            for (int i = 0; i < each.motor_count; ++i) {
-                full += each.motors[i].count * each.motors[i].constants.current_limit;
-            }
-        }
+        const S speed = (v - side.y * w) * side.inverse_radius;
 
         auto &limit = out.side[g];
-        const T available = std::min(T(12), supply_ - battery_resistance_ * full);
         limit.voltage_min = -available;
         limit.voltage_max = available;
-        limit.speed = side.motor_count > 0 ? T(1e9) : T(0);
+        limit.speed = S(side.motor_count > 0 ? T(1e9) : T(0));
         limit.force = friction_ * load[g];
 
         for (int i = 0; i < side.motor_count; ++i) {
             const auto &m = side.motors[i].constants;
             // Traction ignores what the shafts' inertia takes, so it errs low
-            const T drop = std::min(m.current_limit, limit.force / side.force_per_amp) / m.conductance;
+            const S drop = std::min(S(m.current_limit), limit.force / side.force_per_amp) / m.conductance;
             limit.voltage_min = std::max(limit.voltage_min, m.back_emf * speed - drop);
             limit.voltage_max = std::min(limit.voltage_max, m.back_emf * speed + drop);
-            limit.speed = std::min(limit.speed, m.speed_limit * side.radius);
+            limit.speed = std::min(limit.speed, S(m.speed_limit * side.radius));
         }
     }
 
