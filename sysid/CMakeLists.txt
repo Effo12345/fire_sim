@@ -19,7 +19,7 @@ if(FIRE_SYSID_TESTS)
   find_package(GTest REQUIRED)
   include(GoogleTest)
 
-  add_executable(fire_sysid_tests tests/level1_test.cpp tests/routine_test.cpp tests/harness.cpp)
+  add_executable(fire_sysid_tests tests/level1_test.cpp tests/level2_test.cpp tests/routine_test.cpp tests/harness.cpp)
   target_link_libraries(fire_sysid_tests PRIVATE fire_sysid GTest::gtest_main)
   gtest_discover_tests(fire_sysid_tests)
 endif()

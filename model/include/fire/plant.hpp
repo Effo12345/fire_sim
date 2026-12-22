@@ -77,6 +77,12 @@ class Plant {
     // World-frame impulse, N s, at a world point.
     void applyImpulse(Vec2 point, Vec2 impulse);
 
+    // Each side's dry shaft friction, N m, in place of friction_torque_left and _right until set again. For tests whose
+    // friction changes with load or time.
+    void setShaftFriction(const std::array<double, kGroups> &torque) {
+        friction_ = torque;
+    }
+
     const PlantState &state() const {
         return state_;
     }
