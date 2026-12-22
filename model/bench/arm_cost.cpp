@@ -39,6 +39,26 @@ void measure(const char *name, const fire::RobotConfig &config) {
     std::printf("%-22s step %6lu  with Jacobians %6lu  (v %.6f w %.6f)\n", name, static_cast<unsigned long>(step),
                 static_cast<unsigned long>(both), double(s.v), double(s.w));
 }
+
+// limits() with its slopes, at a moving state
+template <class T> void measureLimits(const char *name, const fire::RobotConfig &config) {
+    constexpr int kRuns = 200;
+    const fire::PredictionModel<T> model(config);
+    fire::PredictionState<T> s{};
+    s.v = T(1);
+    s.w = T(0.5);
+
+    T sink = 0;
+    const std::uint32_t start = instructions();
+    for (int i = 0; i < kRuns; ++i) {
+        const auto l = model.limits(s);
+        sink += l.side[0].voltage_max + l.side[1].voltage_max_slope[1];
+        s.v += T(1e-3);
+    }
+    const std::uint32_t each = (instructions() - start) / kRuns;
+
+    std::printf("%-22s limits() %6lu  (%.3f)\n", name, static_cast<unsigned long>(each), double(sink));
+}
 } // namespace
 
 int main() {
@@ -51,6 +71,9 @@ int main() {
     measure<double>("6 wheels, double", six);
     measure<float>("8 wheels, float", eight);
     measure<double>("8 wheels, double", eight);
+
+    measureLimits<float>("6 wheels, float", six);
+    measureLimits<float>("8 wheels, float", eight);
 
     using fire::SkidJacobians, fire::SkidModel, fire::SkidState;
     measure<float, SkidModel<float>, SkidState<float>, SkidJacobians<float>>("skid, 6 wheels, float", six);
