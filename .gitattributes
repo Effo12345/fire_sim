@@ -1,2 +1,5 @@
 # Patches must keep the line endings of the files they change
 *.patch -text -whitespace
+
+# Tests compare TOML fixtures byte for byte, so Windows checkouts must keep LF
+*.toml text eol=lf

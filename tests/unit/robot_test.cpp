@@ -98,6 +98,20 @@ TEST_CASE("the example robot loads") {
     CHECK(robot.adi[0].port == 'A');
 }
 
+TEST_CASE("windows line endings load the same robot") {
+    const std::string unix = example();
+    std::string windows;
+    for (const char c : unix) {
+        windows += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    }
+
+    const config::Robot a = config::parseRobot(unix, "robot.toml");
+    const config::Robot b = config::parseRobot(windows, "robot.toml");
+    CHECK(b.warnings.empty());
+    CHECK(b.config.hash == a.config.hash);
+    CHECK(config::robotHeader(b, unix) == config::robotHeader(a, unix));
+}
+
 TEST_CASE("links carry ratios to the side's first wheel shaft") {
     std::string text = replaced(example(), "[[motor_group]]\nname = \"left_drive\"",
                                 "[[shaft]]\nname = \"idler\"\n\n[[link]]\nshafts = [\"idler\", \"left_wheels\"]\n"
