@@ -24,6 +24,9 @@ namespace fire_sim::app {
 namespace {
 constexpr float kSide = 330, kPlots = 230; // Panel sizes, points
 constexpr double kPlotTime = 10;           // s shown
+// Least height of a plot's y axis, in its units, so auto-fit doesn't zoom in on a speed decaying to 1e-300.
+// 1 is what ImPlot shows for a flat line. Teams' own plots may be in any unit, so theirs only skips the noise
+constexpr double kMinSpan = 1, kMinUserSpan = 1e-6;
 constexpr double kInch = 0.0254;
 constexpr double kDegrees = 180 / std::numbers::pi;
 constexpr std::uint32_t kStep = 10; // ms
@@ -242,7 +245,8 @@ class Viewer {
             drawMotors();
         });
         panel("field", {side, 0}, {middle, size.y - plots}, [&] {
-            if (const auto held = scene_->draw({settings_.robot.config, settings_.sim, session_})) {
+            const SceneInput input{settings_.robot.config, settings_.sim, session_, show_true_, show_code_};
+            if (const auto held = scene_->draw(input)) {
                 session_.place(*held);
             }
         });
@@ -353,18 +357,23 @@ class Viewer {
         const link::State &now = session_.now;
 
         if (ImGui::BeginTable("pose", 4)) {
-            const auto row = [](const char *name, const link::Pose &pose, ImVec4 color) {
+            // The name is the checkbox that shows or hides this pose on the field
+            const auto row = [](const char *name, const link::Pose &pose, ImVec4 color, bool &shown) {
                 const double heading = std::fmod(std::fmod(90 - pose.yaw * kDegrees, 360) + 360, 360);
                 ImGui::TableNextColumn();
-                ImGui::TextColored(color, "%s", name);
+                ImGui::PushStyleColor(ImGuiCol_Text, color);
+                ImGui::PushStyleColor(ImGuiCol_CheckMark, color);
+                ImGui::Checkbox(name, &shown);
+                ImGui::PopStyleColor(2);
+                ImGui::SetItemTooltip("Show it on the field");
                 for (const double value : {pose.x / kInch, pose.y / kInch, heading}) {
                     ImGui::TableNextColumn();
                     ImGui::Text("%.2f", value);
                 }
             };
-            row("True", now.pose, kTrueColor);
+            row("True", now.pose, kTrueColor, show_true_);
             if (now.has_code_pose) {
-                row("Code", now.code_pose, kCodeColor);
+                row("Code", now.code_pose, kCodeColor, show_code_);
             }
             ImGui::EndTable();
         }
@@ -420,7 +429,7 @@ class Viewer {
         ImPlot::PlotLine(name, series.time.data() + first, scaled_.data(), int(scaled_.size()));
     }
 
-    template <class Lines> void plot(const char *tab, const char *unit, Lines lines) {
+    template <class Lines> void plot(const char *tab, const char *unit, double min_span, Lines lines) {
         if (!ImGui::BeginTabItem(tab)) {
             return;
         }
@@ -429,6 +438,7 @@ class Viewer {
             const double now = double(session_.now.ms) / 1000;
             ImPlot::SetupAxes("s", unit, 0, ImPlotAxisFlags_AutoFit);
             ImPlot::SetupAxisLimits(ImAxis_X1, now - kPlotTime, now, ImPlotCond_Always);
+            ImPlot::SetupAxisZoomConstraints(ImAxis_Y1, min_span, INFINITY);
             ImPlot::SetupLegend(ImPlotLocation_NorthWest);
             lines();
             ImPlot::EndPlot();
@@ -441,22 +451,22 @@ class Viewer {
             return;
         }
 
-        plot("Motion", nullptr, [&] {
+        plot("Motion", nullptr, kMinSpan, [&] {
             line("Forward, in/s", session_.forward, 1 / kInch);
             line("Turn, deg/s", session_.yaw_rate, kDegrees);
         });
-        plot("Power", nullptr, [&] {
+        plot("Power", nullptr, kMinSpan, [&] {
             line("Battery, V", session_.battery);
             line("Motor current, A", session_.current);
         });
         if (session_.now.has_code_pose) {
-            plot("Pose error", nullptr, [&] {
+            plot("Pose error", nullptr, kMinSpan, [&] {
                 line("Position, in", session_.position_error, 1 / kInch);
                 line("Heading, deg", session_.heading_error);
             });
         }
         if (!session_.plots.empty()) {
-            plot("Your plots", nullptr, [&] {
+            plot("Your plots", nullptr, kMinUserSpan, [&] {
                 for (const auto &[name, series] : session_.plots) {
                     line(name.c_str(), series);
                 }
@@ -600,6 +610,7 @@ class Viewer {
 
     Driver driver_;
     std::uint8_t lcd_pressed_ = 0;
+    bool show_true_ = true, show_code_ = true;
     std::size_t events_seen_ = 0;
     std::vector<double> scaled_;
 };

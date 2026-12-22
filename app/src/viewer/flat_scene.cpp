@@ -22,13 +22,8 @@ constexpr double kRange = 2.0; // m, the distance sensor's
 class FlatScene : public Scene {
   public:
     std::optional<link::Pose> draw(const SceneInput &input) override {
-        const bool has_code = input.session.now.has_code_pose;
-        toggle("True pose", kTrue, show_true_, true);
-        ImGui::SameLine();
-        toggle("Code's pose", kCode, show_code_, has_code);
-        if (!has_code) {
-            ImGui::SetItemTooltip("fire_sim::reportPose() shows your code's pose");
-        }
+        const bool show_true = input.show_true;
+        const bool show_code = input.show_code && input.session.now.has_code_pose;
 
         corner_ = ImGui::GetCursorScreenPos();
         size_ = ImGui::GetContentRegionAvail();
@@ -43,17 +38,17 @@ class FlatScene : public Scene {
         list_->PushClipRect(corner_, {corner_.x + size_.x, corner_.y + size_.y}, true);
 
         drawFloor(input.sim);
-        if (show_true_) {
+        if (show_true) {
             drawTrail(input.session.trail, kTrue);
         }
-        if (show_code_ && has_code) {
+        if (show_code) {
             drawTrail(input.session.code_trail, kCode);
         }
-        if (show_true_) {
+        if (show_true) {
             drawBeams(input);
             drawRobot(input.robot, held ? *held : input.session.now.pose);
         }
-        if (show_code_ && has_code) {
+        if (show_code) {
             drawGhost(input.robot, input.session.now.code_pose);
         }
         list_->PopClipRect();
@@ -63,14 +58,6 @@ class FlatScene : public Scene {
     }
 
   private:
-    static void toggle(const char *name, ImU32 color, bool &shown, bool enabled) {
-        ImGui::BeginDisabled(!enabled);
-        ImGui::PushStyleColor(ImGuiCol_CheckMark, color);
-        ImGui::Checkbox(name, &shown);
-        ImGui::PopStyleColor();
-        ImGui::EndDisabled();
-    }
-
     //=== Camera and mouse ===//
     double scale() const { // Pixels per m
         return fit_ * zoom_;
@@ -262,7 +249,6 @@ class FlatScene : public Scene {
     double x_ = 0, y_ = 0, pan_x_ = 0, pan_y_ = 0; // m, in the middle of the view
     double fit_ = 100, zoom_ = 1;
 
-    bool show_true_ = true, show_code_ = true;
     bool holding_ = false;
     link::Pose pose_;
     double grip_x_ = 0, grip_y_ = 0;

@@ -13,6 +13,8 @@ struct SceneInput {
     const fire::RobotConfig &robot;
     const fire::config::Sim &sim;
     const Session &session;
+    bool show_true = true; // Toggled next to the pose readout
+    bool show_code = true;
 };
 
 class Scene {
