@@ -99,17 +99,17 @@ TEST_CASE("the example robot loads") {
 }
 
 TEST_CASE("windows line endings load the same robot") {
-    const std::string unix = example();
-    std::string windows;
-    for (const char c : unix) {
-        windows += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    const std::string lf = example();
+    std::string crlf;
+    for (const char c : lf) {
+        crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
     }
 
-    const config::Robot a = config::parseRobot(unix, "robot.toml");
-    const config::Robot b = config::parseRobot(windows, "robot.toml");
+    const config::Robot a = config::parseRobot(lf, "robot.toml");
+    const config::Robot b = config::parseRobot(crlf, "robot.toml");
     CHECK(b.warnings.empty());
     CHECK(b.config.hash == a.config.hash);
-    CHECK(config::robotHeader(b, unix) == config::robotHeader(a, unix));
+    CHECK(config::robotHeader(b, lf) == config::robotHeader(a, lf));
 }
 
 TEST_CASE("links carry ratios to the side's first wheel shaft") {
